@@ -1,0 +1,148 @@
+.moyu-graph {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: white;
+  color: #646678;
+  container-type: inline-size;
+  font-size: 13px;
+  user-select: none;
+}
+
+.moyu-graph > header,
+.moyu-graph > footer {
+  display: flex;
+  align-items: center;
+  padding: 0 18px;
+  gap: 9px;
+  white-space: nowrap;
+}
+
+.moyu-graph > header {
+  height: 46px;
+  border-bottom: 1px solid #e8e8ed;
+}
+
+.moyu-graph > header svg {
+  color: #6355d9;
+}
+.moyu-graph > header strong {
+  color: #262735;
+  font-weight: 600;
+}
+.moyu-graph > header span {
+  margin-left: 5px;
+  font-size: 12px;
+}
+.moyu-graph > header label {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.moyu-graph > header input {
+  margin: 0;
+  accent-color: #6355d9;
+  cursor: inherit;
+}
+
+.moyu-graph .graph-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background: radial-gradient(#e6e6ef 0.75px, transparent 1px) center / 22px 22px #fcfcfe;
+}
+
+.moyu-graph canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.moyu-graph canvas:focus-visible {
+  outline: 2px solid #b2acec;
+  outline-offset: -2px;
+}
+.moyu-graph .graph-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.moyu-graph .graph-zoom {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  border: 1px solid #e8e8ed;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 2px 6px #2323460a;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.moyu-graph .graph-zoom button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  border-radius: 5px;
+  padding: 0;
+  color: #555768;
+  cursor: pointer;
+}
+
+.moyu-graph .graph-zoom span {
+  width: 44px;
+  text-align: center;
+}
+.moyu-graph .graph-zoom button:last-child {
+  margin-left: 6px;
+}
+.moyu-graph .graph-zoom button:hover {
+  background: #f0eefd;
+  color: #6355d9;
+}
+
+.moyu-graph > footer {
+  height: 34px;
+  border-top: 1px solid #e8e8ed;
+  font-size: 12px;
+  gap: 16px;
+}
+
+.moyu-graph > footer span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.moyu-graph > footer i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  background: #6355d9;
+  border-radius: 50%;
+}
+
+@container (max-width: 420px) {
+  .moyu-graph > header span {
+    display: none;
+  }
+  .moyu-graph > footer {
+    gap: 8px;
+    padding: 0 10px;
+  }
+}
