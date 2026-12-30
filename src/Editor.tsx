@@ -93,12 +93,17 @@ function liveMarkdown(path: string) {
       const hide = (start: number, len: number, widget?: WidgetType) => {
         if (!editing) ranges.push(Decoration.replace({ widget }).range(from + start, from + start + len))
       }
-      const mark = (start: number, len: number, cls: string, target?: string) => {
+      const mark = (start: number, len: number, cls: string, target?: string, offset?: number) => {
         if (len)
           ranges.push(
             Decoration.mark({
               class: cls,
-              ...(target && { attributes: { 'data-target': target } }),
+              ...(target && {
+                attributes: {
+                  'data-target': target,
+                  ...(offset !== undefined && { 'data-offset': String(offset) }),
+                },
+              }),
             }).range(from + start, from + start + len),
           )
       }
@@ -148,7 +153,7 @@ function liveMarkdown(path: string) {
         if (m[1]) {
           const alias = m[1].lastIndexOf('|') + 1
           hide(k, 2 + alias)
-          mark(k + 2 + alias, m[1].length - alias, 'note-link', m[1].split('|')[0])
+          mark(k + 2 + alias, m[1].length - alias, 'note-link', m[1].split('|')[0], from + k + 2)
           hide(k + m[0].length - 2, 2)
         } else if (m[2]) {
           hide(k, 1)
@@ -312,7 +317,7 @@ type Props = {
   mode: 'live' | 'source' | 'plain'
   jump?: { line: number }
   onChange: (text: string) => void
-  onLink: (target: string) => void
+  onLink: (target: string, offset?: number) => void
   onView: (view: EditorView | undefined) => void
   onPosition: (line: number, col: number) => void
 }
@@ -403,10 +408,11 @@ export function Editor(props: Props) {
       highlightSelectionMatches(),
       EditorView.domEventHandlers({
         mousedown(e) {
-          const target = (e.target as HTMLElement).closest<HTMLElement>('[data-target]')?.dataset.target
+          const { target, offset } =
+            (e.target as HTMLElement).closest<HTMLElement>('[data-target]')?.dataset ?? {}
           if (!target) return false
           e.preventDefault()
-          latest.current.onLink(target)
+          latest.current.onLink(target, offset === undefined ? undefined : Number(offset))
           return true
         },
       }),

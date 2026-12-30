@@ -1,6 +1,8 @@
 import { t } from './i18n'
 import {
   forwardRef,
+  lazy,
+  Suspense,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
@@ -15,6 +17,8 @@ import {
   ChevronRight,
   Download,
   FileMinus2,
+  FileCheck2,
+  Link2,
   Hand,
   Highlighter,
   Minus,
@@ -29,22 +33,29 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { Workflow, inWorkflow } from './Workflow'
+import { call } from './lib'
+import { renderPage, HitLayer } from './PdfEvidence'
+import { openPdf, usePdfTask } from './pdfSource'
+import type { PdfHit } from './pdfSearch'
+import type { Citation, PdfLinks } from './pdfLinks'
+import { CreateCitation, FollowCitation } from './PdfCitations'
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { replaceText, type Replacement, type Changes } from './pdfText'
 import PdfTextLayer from './PdfTextLayer'
 import './pdf.css'
 
-GlobalWorkerOptions.workerSrc = workerUrl
+const PdfReview = lazy(() => import('./PdfReview'))
 
-export type PdfHandle = { save: () => Promise<boolean> }
+export type PdfHandle = { save: () => Promise<boolean>; hasEdits: () => boolean }
 
 type Props = {
   path: string
   bytes: Uint8Array
   onExport: (bytes: Uint8Array) => Promise<boolean>
   onDirtyChange: (dirty: boolean) => void
+  onReviewDirty: (dirty: boolean) => void
+  links: PdfLinks
 }
 
 type Point = { x: number; y: number }
@@ -53,8 +64,9 @@ type Mark = Point & {
   width: number
   height: number
   image?: string
+  text?: string
 }
-type Tool = 'pan' | 'highlight' | 'text' | 'edit'
+type Tool = 'pan' | 'highlight' | 'text' | 'edit' | 'cite'
 type PageAction = 'rotate' | 'remove' | 'earlier' | 'later'
 type Edit = { index: number } & (
   { type: PageAction } | { type: 'mark'; mark: Mark } | { type: 'replace'; value: Replacement }
@@ -154,6 +166,7 @@ function textStamp(view: PageViewport, at: Point, text: string): Mark {
   return {
     rotation: view.rotation,
     image: canvas.toDataURL('image/png'),
+    text,
     x: Math.min(at.x, view.width - width * ratio),
     y: Math.min(at.y, view.height - height * ratio),
     width: width * ratio,
@@ -163,7 +176,8 @@ function textStamp(view: PageViewport, at: Point, text: string): Mark {
 
 async function exportPdf(bytes: Uint8Array, pdf: PDFDocumentProxy, edits: Edit[]) {
   if (!edits.length) return bytes.slice()
-  const { PDFDocument, rgb, degrees, BlendMode } = await import('pdf-lib')
+  const { PDFDocument, rgb, degrees, BlendMode, PDFHexString, PDFString, drawObject } =
+    await import('pdf-lib')
   const sheets = layout(pdf.numPages, edits)
   const original = await PDFDocument.load(await replaceText(bytes, sheets), { updateMetadata: false })
   let output = original
@@ -192,7 +206,28 @@ async function exportPdf(bytes: Uint8Array, pdf: PDFDocumentProxy, edits: Edit[]
         height: mark.height / view.userUnit,
       }
       if (mark.image) {
-        page.drawImage(await output.embedPng(mark.image), box)
+        // Store the existing stamp as a printable annotation appearance so CJK
+        // renders identically and the next review can read the original request.
+        const stamp = await output.embedPng(mark.image)
+        const [rx, ry] = view.convertToPdfPoint(mark.x + mark.width, mark.y)
+        const angle = (view.rotation * Math.PI) / 180
+        const c = Math.round(Math.cos(angle)),
+          s = Math.round(Math.sin(angle))
+        const appearance = output.context.formXObject([drawObject('Stamp')], {
+          BBox: [0, 0, 1, 1],
+          Matrix: [c, s, -s, c, 0, 0],
+          Resources: { XObject: { Stamp: stamp.ref } },
+        })
+        const annot = output.context.obj({
+          Type: 'Annot',
+          Subtype: 'FreeText',
+          Rect: [Math.min(x, rx), Math.min(y, ry), Math.max(x, rx), Math.max(y, ry)],
+          Contents: PDFHexString.fromText(mark.text!),
+          F: 4,
+          DA: PDFString.of('/Helv 13 Tf 0 g'),
+          AP: { N: output.context.register(appearance) },
+        })
+        page.node.addAnnot(output.context.register(annot))
       } else {
         page.drawRectangle({
           ...box,
@@ -206,50 +241,20 @@ async function exportPdf(bytes: Uint8Array, pdf: PDFDocumentProxy, edits: Edit[]
   return output.save({ updateFieldAppearances: false })
 }
 
-function openPdf(bytes: Uint8Array) {
-  const assets = new URL('./pdfjs/', document.baseURI).href
-  return getDocument({
-    data: bytes,
-    cMapUrl: assets + 'cmaps/',
-    cMapPacked: true,
-    standardFontDataUrl: assets + 'standard_fonts/',
-    wasmUrl: assets + 'wasm/',
-  })
-}
 const PdfEditor = forwardRef<PdfHandle, Props>(function PdfEditor(props, ref) {
   const { bytes, path } = props
-  const [pdf, setPdf] = useState<PDFDocumentProxy>()
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    setPdf(undefined)
-    setError('')
-    let alive = true
-    // PDF.js transfers its input to the worker. Keep the original bytes for editing.
-    const task = openPdf(bytes.slice())
-    task.promise
-      .then((doc) => {
-        if (alive) setPdf(doc)
-      })
-      .catch((err) => {
-        if (alive)
-          setError(
-            err.name === 'PasswordException'
-              ? t(
-                  'This PDF requires a password. Unlock it before opening it in Moyu.',
-                  '此 PDF 需要密码，请先解密再打开。',
-                )
-              : t(
-                  'Could not open this PDF. Check that the file is complete and valid.',
-                  '无法打开此 PDF，请确认文件完整且格式正确。',
-                ),
-          )
-      })
-    return () => {
-      alive = false
-      void task.destroy()
-    }
-  }, [bytes])
+  const { value: pdf, error: failure } = usePdfTask((signal) => openPdf(bytes.slice(), signal), [bytes])
+  const error = !failure
+    ? ''
+    : failure.name === 'PasswordException'
+      ? t(
+          'This PDF requires a password. Unlock it before opening it in Moyu.',
+          '此 PDF 需要密码，请先解密再打开。',
+        )
+      : t(
+          'Could not open this PDF. Check that the file is complete and valid.',
+          '无法打开此 PDF，请确认文件完整且格式正确。',
+        )
 
   if (pdf) return <PdfPages {...props} pdf={pdf} ref={ref} />
   return (
@@ -260,11 +265,18 @@ const PdfEditor = forwardRef<PdfHandle, Props>(function PdfEditor(props, ref) {
 })
 
 const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(function PdfPages(
-  { bytes, path, pdf, onExport, onDirtyChange },
+  { bytes, path, pdf, onExport, onDirtyChange, links, onReviewDirty },
   ref,
 ) {
   const stage = useRef<HTMLDivElement>(null)
   const canvasHost = useRef<HTMLDivElement>(null)
+  const [picked, setPicked] = useState<PdfHit>()
+  const [request, setRequest] = useState<Citation>()
+  const [located, setLocated] = useState<PdfHit>()
+  const [review, setReview] = useState<Edit[]>()
+  const checkTitle = t('Check revisions', '核对改稿')
+  const citeTitle = t('Cite text', '引用原文')
+
   const [stageWidth, setStageWidth] = useState(0)
   const [pageNo, setPageNo] = useState(1)
   const [page, setPage] = useState<PDFPageProxy>()
@@ -281,7 +293,7 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
   const start = useRef<Point | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [renderError, setRenderError] = useState('')
+  const [pageError, setRenderError] = useState('')
   const sheets = useMemo(() => layout(pdf.numPages, edits), [pdf.numPages, edits])
   const { source, turn, marks, changes } = sheets[pageNo - 1]
   const pendingChange =
@@ -289,7 +301,17 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
     replacement.text !== (changes.get(replacement.line.ids[0])?.text ?? replacement.line.original)
   // A mark or a zoom change shouldn't trigger font embedding and a new PDF parse.
   const textKey = JSON.stringify([source, ...[...changes].map(([id, v]) => [id, v.text])])
-  const [modified, setModified] = useState<{ key: string; page: PDFPageProxy }>()
+  const { value: modified, error: previewError } = usePdfTask(
+    async (signal) => {
+      if (!changes.size) return
+      const updated = await replaceText(bytes, [{ source, changes }])
+      const preview = await openPdf(updated, signal)
+      return { key: textKey, page: await preview.getPage(source) }
+    },
+    [bytes, textKey],
+    60,
+  )
+  const renderError = previewError?.message || pageError
   const visiblePage = changes.size ? (modified?.key === textKey ? modified.page : undefined) : page
   const rotation = ((page?.rotate ?? 0) + turn) % 360
   const view = page?.pageNumber === source ? page.getViewport({ scale: 1, rotation }) : undefined
@@ -335,51 +357,11 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
     }
   }, [pdf, source])
 
-  // Once the edit is committed, preview the actual rewritten content stream.
-  // While typing, the in-page input updates without rebuilding the PDF.
-  useEffect(() => {
-    setModified(undefined)
-    setRenderError('')
-    if (!changes.size) return
-    let alive = true
-    let task: ReturnType<typeof openPdf> | undefined
-    const id = setTimeout(async () => {
-      try {
-        const updated = await replaceText(bytes, [{ source, changes }])
-        if (!alive) return
-        task = openPdf(updated)
-        const result = await (await task.promise).getPage(source)
-        if (alive) setModified({ key: textKey, page: result })
-      } catch (e) {
-        if (alive)
-          setRenderError(
-            e instanceof Error
-              ? e.message
-              : t('Could not preview the changes. Undo and try again.', '无法预览修改，请撤销后重试。'),
-          )
-      }
-    }, 60)
-    return () => {
-      alive = false
-      clearTimeout(id)
-      void task?.destroy()
-    }
-  }, [bytes, textKey])
-
   useEffect(() => {
     if (!visiblePage || visiblePage.pageNumber !== source || !canvasHost.current || !view) return
     setRenderError('')
     const viewport = visiblePage.getViewport({ scale, rotation })
-    // Limit backing-store memory even for large engineering drawings.
-    const dpr = Math.min(
-      window.devicePixelRatio || 1,
-      8192 / Math.max(viewport.width, viewport.height),
-      Math.sqrt(12_000_000 / (viewport.width * viewport.height)),
-    )
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.floor(viewport.width * dpr))
-    canvas.height = Math.max(1, Math.floor(viewport.height * dpr))
-    const render = visiblePage.render({ canvas, viewport, transform: [dpr, 0, 0, dpr, 0, 0] })
+    const { canvas, task: render } = renderPage(visiblePage, viewport)
     let disposed = false
     render.promise
       .then(() => {
@@ -399,6 +381,45 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
       render.cancel()
     }
   }, [page, visiblePage, source, scale, rotation, textKey])
+
+  function clearCitation() {
+    setPicked(undefined)
+    setRequest(undefined)
+    setLocated(undefined)
+  }
+  function endCitation() {
+    clearCitation()
+    setTool('pan')
+  }
+  const follow = useEffectEvent((citation: Citation) => {
+    commitDraft()
+    cancelDrag()
+    endCitation()
+    if (!citation.quote.text) {
+      const n = sheets.findIndex((s) => s.source === citation.quote.page)
+      if (n >= 0) goTo(n + 1)
+      else setError(t('This page no longer exists.', '找不到该页。'))
+    } else setRequest(citation)
+  })
+  useEffect(() => {
+    if (links.citation) follow(links.citation)
+  }, [links.citation])
+  function reveal(hit: PdfHit) {
+    setLocated(undefined)
+    setError('')
+    const index = sheets.findIndex((s) => s.source === hit.page)
+    if (index < 0 || sheets[index].changes.size) {
+      setError(
+        t(
+          'This page was edited. Follow the link in the unmodified PDF.',
+          '这页已修改，请在未编辑的 PDF 中查看链接。',
+        ),
+      )
+      return
+    }
+    goTo(index + 1)
+    setLocated(hit)
+  }
 
   function record(edit: Edit, previous = edits) {
     const next = [...previous, edit]
@@ -428,10 +449,13 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
     if (!Number.isInteger(n) || n < 1 || n > sheets.length || n === pageNo) return
     cancelDrag()
     commitDraft()
+    setPicked(undefined)
+    setHint('')
     setPageNo(n)
   }
 
   function changePage(type: PageAction) {
+    if (tool === 'cite' || request) endCitation()
     cancelDrag()
     const snapshot = commitDraft()
     record({ index: pageNo - 1, type }, snapshot)
@@ -441,6 +465,7 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
   }
 
   function history(redo: boolean) {
+    if (tool === 'cite' || request) endCitation()
     const last = (redo ? redoStack : edits).at(-1)
     if (!last || draft || replacement) return
     cancelDrag()
@@ -483,10 +508,11 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
       setSaving(false)
     }
   }
-  useImperativeHandle(ref, () => ({ save }))
+  useImperativeHandle(ref, () => ({ save, hasEdits: () => !!edits.length || !!dirty }))
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
     if (
+      inWorkflow() ||
       !stage.current?.offsetWidth ||
       event.defaultPrevented ||
       event.target instanceof HTMLInputElement ||
@@ -501,7 +527,7 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
       goTo(pageNo + 1)
     } else if (event.key === 'Escape') {
       cancelDrag()
-      setTool('pan')
+      endCitation()
       setDraft(undefined)
     } else return
     event.preventDefault()
@@ -522,7 +548,7 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
 
   function begin(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0 || !e.isPrimary) return
-    if (tool === 'edit') return
+    if (tool === 'edit' || tool === 'cite') return
     const at = point(e)
     if (tool === 'text') {
       commitDraft()
@@ -615,11 +641,41 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
           onClick={() => {
             commitDraft()
             cancelDrag()
+            clearCitation()
             setTool(tool === 'edit' ? 'pan' : 'edit')
           }}
         >
           <PencilLine />
           <span>{t('Edit text', '编辑原文')}</span>
+        </button>
+        <button
+          title={citeTitle}
+          aria-label={citeTitle}
+          aria-pressed={tool === 'cite'}
+          className="pdf-secondary"
+          onClick={() => {
+            commitDraft()
+            cancelDrag()
+            clearCitation()
+            setHint('')
+            setTool(tool === 'cite' ? 'pan' : 'cite')
+          }}
+        >
+          <Link2 />
+          <span>{t('Cite', '引用')}</span>
+        </button>
+        <button
+          title={checkTitle}
+          aria-label={checkTitle}
+          className="pdf-secondary"
+          onClick={() => {
+            cancelDrag()
+            endCitation()
+            setReview(commitDraft())
+          }}
+        >
+          <FileCheck2 />
+          <span>{checkTitle}</span>
         </button>
         {tools.map(({ id, label, icon: Icon }) => (
           <button
@@ -629,6 +685,7 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
             onClick={() => {
               commitDraft()
               cancelDrag()
+              clearCitation()
               setTool(id)
             }}
           >
@@ -686,6 +743,39 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
           <span>{saving ? t('Exporting…', '导出中…') : t('Export copy', '导出副本')}</span>
         </button>
       </div>
+      {review && (
+        <Workflow title={checkTitle}>
+          <Suspense fallback={<div className="empty">{t('Opening…', '正在打开…')}</div>}>
+            <ReviewSource
+              pdf={pdf}
+              bytes={bytes}
+              edits={review}
+              path={path}
+              onDirtyChange={onReviewDirty}
+              onClose={() => {
+                onReviewDirty(false)
+                setReview(undefined)
+              }}
+            />
+          </Suspense>
+        </Workflow>
+      )}
+      {tool === 'cite' && picked && page?.pageNumber === picked.page && (
+        <CreateCitation page={page} hit={picked} links={links} path={path} close={endCitation} />
+      )}
+      {request && (
+        <FollowCitation
+          pdf={pdf}
+          request={request}
+          links={links}
+          path={path}
+          highlighted={
+            view && located?.page === source && rendered === textKey && !renderError ? located : undefined
+          }
+          show={reveal}
+          close={endCitation}
+        />
+      )}
       {error && (
         <div className="pdf-error" role="alert">
           {error}
@@ -717,6 +807,15 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
               ref={canvasHost}
               aria-label={t(`Page ${pageNo}`, `第 ${pageNo} 页`)}
             />
+            {page && ((tool === 'cite' && !changes.size) || located) && (
+              <HitLayer
+                page={page}
+                view={view}
+                hit={located}
+                onPick={tool === 'cite' ? setPicked : undefined}
+                onHint={setHint}
+              />
+            )}
             <PdfTextLayer
               key={source}
               view={view}
@@ -778,23 +877,71 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
           </button>
         </form>
       ) : (
-        tool !== 'pan' && (
+        tool !== 'pan' &&
+        !picked && (
           <div className="pdf-hint">
-            {tool === 'edit'
-              ? replacement
+            {tool === 'cite'
+              ? changes.size
                 ? t(
-                    'Enter to apply · Esc to cancel · Long text shrinks to fit',
-                    '回车确认 · Esc 取消 · 长文字自动缩小',
+                    'Open the exported copy to cite edited text.',
+                    '请打开导出的副本，再引用修改后的文字。',
                   )
-                : hint
-              : tool === 'text'
-                ? t('Click the page to add a note.', '单击页面添加文字批注')
-                : t('Drag to highlight an area.', '拖动鼠标高亮选区')}
+                : hint ||
+                  t('Choose a line to link to the original PDF.', '点击一行文字，创建指向原文件的链接。')
+              : tool === 'edit'
+                ? replacement
+                  ? t(
+                      'Enter to apply · Esc to cancel · Long text shrinks to fit',
+                      '回车确认 · Esc 取消 · 长文字自动缩小',
+                    )
+                  : hint
+                : tool === 'text'
+                  ? t('Click the page to add a note.', '单击页面添加文字批注')
+                  : t('Drag to highlight an area.', '拖动鼠标高亮选区')}
           </div>
         )
       )}
     </div>
   )
 })
+
+// A review reads the exact same snapshot as Export copy, including new
+// annotations, without saving edits or transferring the original file buffer.
+function ReviewSource({
+  pdf,
+  bytes,
+  edits,
+  path,
+  onClose,
+  onDirtyChange,
+}: {
+  pdf: PDFDocumentProxy
+  bytes: Uint8Array
+  edits: Edit[]
+  path: string
+  onClose: () => void
+  onDirtyChange: (value: boolean) => void
+}) {
+  const { value: source, error } = usePdfTask(
+    async (signal) => (edits.length ? openPdf(await exportPdf(bytes, pdf, edits), signal) : pdf),
+    [pdf, bytes, edits],
+  )
+  if (!source)
+    return (
+      <div className="empty">
+        {error?.message || t('Preparing current edits…', '正在读取当前修改…')}
+        <button onClick={onClose}>{t('Back to PDF', '返回 PDF')}</button>
+      </div>
+    )
+  return (
+    <PdfReview
+      pdf={source}
+      path={path}
+      onReport={(name, text) => call<boolean>('export_report', { name, text })}
+      onClose={onClose}
+      onDirtyChange={onDirtyChange}
+    />
+  )
+}
 
 export default PdfEditor

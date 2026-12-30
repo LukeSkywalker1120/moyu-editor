@@ -194,6 +194,15 @@ function checkNew(lib: Library, path: string) {
     throw new Error(t('Parent folder not found.', '找不到父文件夹'))
 }
 
+function download(name: string, data: BlobPart, type: string) {
+  const link = document.createElement('a')
+  link.download = name
+  link.href = URL.createObjectURL(new Blob([data], { type }))
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+  return true
+}
+
 async function dispatch(cmd: string, args: any) {
   if (cmd === 'workspace') return workspace(args.action)
   const lib = current
@@ -275,13 +284,10 @@ async function dispatch(cmd: string, args: any) {
     case 'export_pdf': {
       if (new TextDecoder().decode(args.slice(0, 5)) !== '%PDF-')
         throw new Error(t('Invalid PDF.', '不是有效的 PDF'))
-      const link = document.createElement('a')
-      link.download = t('Edited copy.pdf', '批注副本.pdf')
-      link.href = URL.createObjectURL(new Blob([args], { type: 'application/pdf' }))
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
-      return true
+      return download(t('Edited copy.pdf', '编辑副本.pdf'), args, 'application/pdf')
     }
+    case 'export_report':
+      return download(args.name, args.text, 'text/markdown;charset=utf-8')
     case 'open_url':
       if (!/^https?:\/\//.test(args.url))
         throw new Error(t('Only HTTP and HTTPS links are supported.', '仅支持 http 和 https 链接'))

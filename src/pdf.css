@@ -338,3 +338,113 @@
     padding-block: 6px;
   }
 }
+.pdf-editor .pdf-secondary {
+  font-size: 12px;
+  font-weight: 550;
+  color: #5748cc;
+  padding: 0 7px;
+}
+.pdf-cite-bar,
+.pdf-candidates {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pdf-cite-bar {
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 10px 15px;
+  gap: 8px;
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+.pdf-cite-context {
+  min-width: 0;
+  flex: 1 1 166px;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: #676d80;
+  line-height: 1.4;
+}
+.pdf-cite-context strong {
+  color: var(--ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.pdf-cite-context input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: var(--surface);
+  padding: 3px 6px;
+  font-size: 11px;
+  border-radius: 4px;
+}
+.pdf-cite-context [role='alert'] {
+  color: #a6341a;
+}
+.pdf-cite-bar select {
+  border-radius: 6px;
+  height: 30px;
+  border: 1px solid #dfdfeb;
+  color: #53586b;
+  font: inherit;
+  padding: 0 5px;
+  min-width: 70px;
+  max-width: min(210px, 48vw);
+  background: white;
+}
+.pdf-cite-bar button.pdf-action {
+  color: #5642ce;
+  background: #efedff;
+  padding: 0 10px;
+}
+.pdf-paper[data-tool='cite'] {
+  cursor: default;
+}
+.pdf-editor .pdf-quote-target {
+  display: block;
+  position: absolute;
+  min-width: 0;
+  border-radius: 2px;
+  padding: 0;
+  pointer-events: auto;
+  touch-action: auto;
+  cursor: pointer;
+  box-shadow: inset 0 -1px #7566df66;
+  background: #8274fa0a;
+}
+.pdf-editor .pdf-quote-target:enabled:hover,
+.pdf-editor .pdf-quote-target:focus-visible {
+  outline: 1px solid #7566df;
+  background: #8274fa25;
+}
+@container (max-width:1040px) {
+  .pdf-secondary span {
+    display: none;
+  }
+}
+@container (max-width:900px) {
+  .pdf-editor .pdf-secondary {
+    padding: 0 4px;
+  }
+  .pdf-toolbar .pdf-edit-tool span {
+    display: none;
+  }
+  .pdf-toolbar .pdf-export span {
+    display: none;
+  }
+  .pdf-toolbar {
+    gap: 1px;
+    padding: 0 8px;
+  }
+  .pdf-divider {
+    margin: 0 3px;
+  }
+}
+@container (max-width:655px) {
+  .pdf-cite-context {
+    flex-basis: 100%;
+  }
+}

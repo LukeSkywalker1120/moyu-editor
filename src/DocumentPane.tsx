@@ -1,11 +1,24 @@
 import { t } from './i18n'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { BookOpen, Code2, Ellipsis, FilePenLine, PencilLine, RefreshCw, Save, Star } from 'lucide-react'
+import {
+  Printer,
+  BookOpen,
+  Code2,
+  Ellipsis,
+  FilePenLine,
+  PencilLine,
+  RefreshCw,
+  Save,
+  Star,
+} from 'lucide-react'
 import type { EditorView } from '@codemirror/view'
 import type { PdfHandle } from './PdfEditor'
 import { Editor, FormatTools } from './Editor'
+import { Workflow } from './Workflow'
+import type { Citation, PdfLinks } from './pdfLinks'
 import { TextBuffer } from './buffer'
 import { call, filename, objectUrl, type Entry } from './lib'
+const PrintPreview = lazy(() => import('./PrintPreview'))
 const Reader = lazy(() => import('./Reader'))
 const PdfEditor = lazy(() => import('./PdfEditor'))
 
@@ -16,6 +29,9 @@ export type Document = {
   buffer?: TextBuffer
   bytes?: Uint8Array
   pdf?: PdfHandle | null
+  view?: EditorView
+  citation?: Citation
+  reviewing?: boolean
   marked?: boolean
   position?: [number, number]
   jump?: { line: number }
@@ -27,7 +43,8 @@ type Props = {
   active: boolean
   favorite: boolean
   action: (key: string) => void
-  onLink: (target: string) => void
+  onLink: (target: string, offset?: number) => void
+  pdfLinks?: PdfLinks
   refresh: () => void
   message: (s: string) => void
 }
@@ -53,6 +70,7 @@ export default function DocumentPane({
   favorite,
   action,
   onLink,
+  pdfLinks,
   refresh,
   message,
 }: Props) {
@@ -60,6 +78,14 @@ export default function DocumentPane({
   const [read, setRead] = useState(false)
   const [source, setSource] = useState(false)
   const [menu, setMenu] = useState(false)
+  const [printing, setPrinting] = useState(false)
+  const printTitle = t('Export Markdown to PDF', '将 Markdown 导出为 PDF')
+  const closePrint = () => setPrinting(false)
+  async function exportPdf(data: Uint8Array) {
+    const ok = await call<boolean>('export_pdf', data)
+    if (ok) message(t('PDF copy exported', '已导出 PDF 副本'))
+    return ok
+  }
   const { path, kind, buffer, bytes, jump } = doc
   const md = kind === 'markdown'
   useEffect(() => {
@@ -86,10 +112,10 @@ export default function DocumentPane({
           }}
           path={path}
           bytes={bytes}
-          onExport={async (data) => {
-            const ok = await call<boolean>('export_pdf', data)
-            if (ok) message(t('PDF copy exported', '已导出 PDF 副本'))
-            return ok
+          links={pdfLinks!}
+          onExport={exportPdf}
+          onReviewDirty={(dirty) => {
+            doc.reviewing = dirty
           }}
           onDirtyChange={(dirty) => {
             doc.marked = dirty
@@ -109,6 +135,16 @@ export default function DocumentPane({
           <span className="mode-label">{md ? t('Reading view', '阅读模式') : filename(path)}</span>
         )}
         <div className="edit-actions push">
+          {md && (
+            <button
+              className="icon"
+              title={printTitle}
+              aria-label={printTitle}
+              onClick={() => setPrinting(true)}
+            >
+              <Printer size={17} />
+            </button>
+          )}
           <button
             className={'icon ' + (favorite ? 'favorite' : '')}
             title={favorite ? t('Remove from favorites', '取消收藏') : t('Add to favorites', '收藏')}
@@ -143,6 +179,12 @@ export default function DocumentPane({
                     {source ? t('Live preview', '实时预览') : t('Source mode', '源码模式')}
                   </button>
                 )}
+                {md && (
+                  <button onClick={() => setPrinting(true)}>
+                    <Printer size={16} />
+                    {t('Export PDF…', '导出 PDF…')}
+                  </button>
+                )}
                 <button onClick={() => action('save')}>
                   <Save size={16} />
                   {t('Save', '保存')}
@@ -164,6 +206,13 @@ export default function DocumentPane({
           )}
         </div>
       </div>
+      {printing && (
+        <Workflow title={printTitle} onCancel={closePrint}>
+          <Suspense fallback={busy}>
+            <PrintPreview text={buffer.text} path={path} onExport={exportPdf} onClose={closePrint} />
+          </Suspense>
+        </Workflow>
+      )}
       {buffer.error && (
         <div className="warning">
           {buffer.error}
@@ -178,7 +227,10 @@ export default function DocumentPane({
           path={path}
           text={buffer.text}
           jump={jump}
-          onView={setView}
+          onView={(v) => {
+            doc.view = v
+            setView(v)
+          }}
           onChange={(value) => buffer.edit(value)}
           onLink={onLink}
           onPosition={(row, col) => {

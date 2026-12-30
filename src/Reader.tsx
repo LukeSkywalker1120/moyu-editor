@@ -2,7 +2,7 @@ import { t } from './i18n'
 import { useLayoutEffect, useRef } from 'react'
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
-import { loadImage, relativePath } from './lib'
+import { imageResource, relativePath } from './lib'
 import './reader.css'
 
 const md = new MarkdownIt({ html: false })
@@ -84,6 +84,26 @@ md.core.ruler.push('reading', (state) => {
   })
 })
 
+export function readingContent(text: string, path: string) {
+  const content =
+    DOMPurify.sanitize(md.render(text), {
+      USE_PROFILES: { html: true },
+      FORBID_ATTR: ['src', 'srcset'],
+      RETURN_DOM_FRAGMENT: true,
+    }) ?? document.createDocumentFragment()
+  const images = Array.from(content.querySelectorAll<HTMLImageElement>('img[data-image]'), (img) => {
+    const source = img.dataset.image!
+    if (source.endsWith('Alpine Sunset.png') || source.endsWith('雪山日落.png'))
+      img.className = 'reader-cover'
+    return imageResource(img, relativePath(path, source))
+  })
+  return {
+    content,
+    ready: Promise.all(images.map((image) => image.ready)),
+    dispose: () => images.forEach((image) => image.dispose()),
+  }
+}
+
 type Props = {
   text: string
   path: string
@@ -95,20 +115,9 @@ export default function Reader({ text, path, onLink, jump }: Props) {
   const article = useRef<HTMLElement>(null)
 
   useLayoutEffect(() => {
-    const content =
-      DOMPurify.sanitize(md.render(text), {
-        USE_PROFILES: { html: true },
-        FORBID_ATTR: ['src', 'srcset'],
-        RETURN_DOM_FRAGMENT: true,
-      }) ?? document.createDocumentFragment()
-    const cleanups = Array.from(content.querySelectorAll<HTMLImageElement>('img[data-image]'), (img) => {
-      const source = img.dataset.image!
-      if (source.endsWith('Alpine Sunset.png') || source.endsWith('雪山日落.png'))
-        img.className = 'reader-cover'
-      return loadImage(img, relativePath(path, source))
-    })
+    const { content, dispose } = readingContent(text, path)
     article.current!.replaceChildren(content)
-    return () => cleanups.forEach((cleanup) => cleanup())
+    return dispose
   }, [text, path])
 
   useLayoutEffect(() => {

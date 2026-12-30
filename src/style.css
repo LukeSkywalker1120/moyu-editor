@@ -926,3 +926,40 @@ kbd {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+
+dialog.workflow,
+.pdf-workflow {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: white;
+  color: var(--ink);
+  font: 14px var(--sans);
+}
+.pdf-evidence {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  overflow: hidden;
+}
+.pdf-evidence canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.pdf-hit {
+  position: absolute;
+  background: #ffda548a;
+  outline: 1px solid #d69c30;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}

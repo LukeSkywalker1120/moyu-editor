@@ -2,7 +2,7 @@ import { t } from './i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PageViewport } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { readRuns } from './pdfEngine'
-import { fitSize, fontBytes, groupLines, type Changes, type PdfLine, type Replacement } from './pdfText'
+import { fitSize, prepareFace, groupLines, type Changes, type PdfLine, type Replacement } from './pdfText'
 
 type Props = {
   view: PageViewport
@@ -16,21 +16,6 @@ type Props = {
   onDraft: (value: Replacement | undefined) => void
   onCommit: () => void
   onHint: (message: string) => void
-}
-
-const loaded = new Map<boolean, Promise<FontFace>>()
-function prepareFace(bold: boolean) {
-  let promise = loaded.get(bold)
-  if (!promise) {
-    promise = fontBytes(bold)
-      .then((data) => new FontFace('MoyuPDF', data, { weight: bold ? '700' : '400' }).load())
-      .then((face) => {
-        document.fonts.add(face)
-        return face
-      })
-    loaded.set(bold, promise)
-  }
-  return promise
 }
 
 function place(line: PdfLine, view: PageViewport, scale: number) {

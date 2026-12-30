@@ -2,26 +2,9 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { chromium } from 'playwright'
 
-// Some PDF producers split words into runs and encode Chinese as compatibility radicals.
-const compact = (text) => text.normalize('NFKC').replace(/\s/g, '')
-
-async function extract(bytes) {
-  const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
-  try {
-    const doc = await task.promise
-    const pages = []
-    for (let i = 1; i <= doc.numPages; i++) {
-      const content = await (await doc.getPage(i)).getTextContent()
-      pages.push(compact(content.items.map((item) => item.str).join('')))
-    }
-    return pages
-  } finally {
-    await task.destroy()
-  }
-}
+import { compact, extract, importFile, download } from './pdf-test-tools.mjs'
 
 const browser = await chromium.launch({ channel: 'chrome' })
 try {
@@ -33,13 +16,7 @@ try {
   const tool = (name) => editor.getByTitle(name, { exact: true }).click()
   const target = (text) => editor.locator(`.pdf-text-target[aria-label*="${text}"]`)
 
-  async function openCopy(name, buffer) {
-    const chooser = page.waitForEvent('filechooser')
-    await page.getByTitle('导入文件', { exact: true }).click()
-    await (await chooser).setFiles({ name, mimeType: 'application/pdf', buffer })
-    await page.locator('.tab.active').getByText(name).waitFor()
-    await editor.locator('.pdf-paper canvas').waitFor()
-  }
+  const openCopy = (name, buffer) => importFile(page, name, buffer, '导入文件')
 
   async function replace(match, original, replacement) {
     await editor.locator('.pdf-paper canvas').waitFor()
@@ -53,9 +30,7 @@ try {
     await tool('撤销')
     await target(match).waitFor()
     await tool('重做')
-    const download = page.waitForEvent('download')
-    await tool('导出 PDF 副本')
-    const bytes = await readFile(await (await download).path())
+    const bytes = await download(page, () => tool('导出 PDF 副本'))
     const pages = await extract(bytes)
     assert.equal(pages.length, 2)
     assert.ok(!pages[0].includes(compact(original)), 'Original PDF text is still present')

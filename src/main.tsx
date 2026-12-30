@@ -35,6 +35,8 @@ import {
 import DocumentPane, { type Document } from './DocumentPane'
 import Graph from './Graph'
 import { Sidebar, Inspector, SearchBox, Glyph, displayName, graphTab, mod } from './Panels'
+import { inWorkflow, forwardWorkflowCommand } from './Workflow'
+import { parseQuote, repairCitation, type Citation, type PdfLinks } from './pdfLinks'
 import { TextBuffer } from './buffer'
 import { changeLanguage, language, t } from './i18n'
 import { version as appVersion } from '../package.json'
@@ -47,7 +49,7 @@ const native = isTauri()
 const toggle = (list: string[], value: string) =>
   list.includes(value) ? list.filter((v) => v !== value) : [...list, value]
 type LinkIndex = Record<string, string[]>
-type Dialog = { type: string; path?: string }
+type Dialog = { type: string; path?: string; citation?: Citation }
 type Warning = { message: string; finish: (answer: boolean) => void }
 function prefs<T>(key: string, initial: T): T {
   try {
@@ -330,12 +332,94 @@ function App() {
       visit(history[i], undefined, undefined, false)
     }
   }
-  function link(target: string) {
+  const pdfPaths = useMemo(() => nodes.filter((n) => n.kind === 'pdf').map((n) => n.path), [nodes])
+  const openNotes = tabs.filter((key) => library.get(key)?.kind === 'markdown')
+  // A PDF may have been replaced on disk since its tab was opened. A citation
+  // should see the revised bytes without silently discarding an editing session.
+  async function followCitation(citation: Citation, path: string) {
+    if (!path) {
+      setDialog({ type: 'relocate', citation })
+      return
+    }
+    if (busy) return
+    setDialog(undefined)
+    setBusy(true)
+    try {
+      let doc = library.get(path)
+      const bytes = await binary(path)
+      const cached = doc?.bytes
+      if (!doc || !cached || bytes.length !== cached.length || !bytes.every((b, i) => b === cached[i])) {
+        if (doc?.marked || doc?.pdf?.hasEdits()) {
+          message(
+            t(
+              'The PDF changed on disk. Export or close this edited tab first.',
+              '磁盘上的 PDF 已改变，请先导出修改或关闭有修改的标签。',
+            ),
+          )
+          return
+        }
+        doc = { path, kind: 'pdf', id: ++nextId.current, bytes }
+        library.set(path, doc)
+      }
+      doc.citation = { ...citation }
+      visit(path)
+      refresh()
+    } catch (e) {
+      message(e)
+      setDialog({ type: 'relocate', citation })
+    } finally {
+      setBusy(false)
+    }
+  }
+  function editNote(note: string, value: string, citation?: Citation) {
+    const doc = library.get(note)
+    const view = doc?.view
+    if (!view || !doc?.buffer) throw new Error(t('Open the source note first.', '请先打开来源笔记。'))
+    const body = doc.buffer.text
+    const range = citation
+      ? repairCitation(body, citation, value)
+      : {
+          from: body.length,
+          to: body.length,
+          insert: (body && !body.endsWith('\n') ? '\n' : '') + value + '\n',
+        }
+    if (!range)
+      throw new Error(
+        t(
+          'Link changed or repeated. Click it in editing view and try again.',
+          '原链接已改变或有多个相同链接。请在编辑模式下点击它再试。',
+        ),
+      )
+    const { insert } = range
+    view.dispatch({
+      changes: range,
+      selection: { anchor: range.from + insert.length },
+      userEvent: 'input',
+    })
+    visit(note, view.state.doc.lineAt(range.from + insert.length - (citation ? 0 : 1)).number)
+    message(t('Note link updated. Undo in the editor to revert.', '已更新笔记中的链接，可在编辑区撤销。'))
+  }
+  function pdfLinks(doc: Document): PdfLinks {
+    return {
+      citation: doc.citation,
+      notes: openNotes,
+      pdfs: pdfPaths,
+      insert: (note, link) => editNote(note, link),
+      follow: followCitation,
+      update: (citation, target) => editNote(citation.note, target, citation),
+    }
+  }
+  function link(target: string, offset?: number) {
     if (/^https?:\/\//i.test(target)) {
       call('open_url', { url: target }).catch(message)
       return
     }
     const dest = target.startsWith('#') ? active : resolve(active, target)
+    const quote = parseQuote(target)
+    if (quote) {
+      void followCitation({ note: active, target, offset, quote }, pdfPaths.includes(dest) ? dest : '')
+      return
+    }
     if (dest) {
       const jump = target.split('#')[1]
       visit(dest, dest === active && jump ? headings.find((h) => h.text === jump)?.line : undefined)
@@ -499,6 +583,14 @@ function App() {
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {})
   keyHandler.current = (e) => {
     if (e.isComposing) return
+    if (inWorkflow()) {
+      const key = e.key.toLowerCase()
+      if ((e.metaKey || e.ctrlKey) && ['w', 's', 'k', 'n', 'o', ','].includes(key)) {
+        e.preventDefault()
+        if (key === 's' || key === 'w') forwardWorkflowCommand(key === 's' ? 'save' : 'close')
+      }
+      return
+    }
     if (e.key === 'Escape') {
       if (busy && !warning) return
       if (warning) warning.finish(false)
@@ -519,6 +611,11 @@ function App() {
   }
   const guard = useRef<() => Promise<boolean>>(flushAll)
   guard.current = async () => {
+    // Native close/quit must not put an invisible confirmation behind a modal.
+    if (inWorkflow()) {
+      forwardWorkflowCommand('close')
+      return false
+    }
     if (busy || warning) return false
     setBusy(true)
     try {
@@ -529,6 +626,10 @@ function App() {
   }
   const menuHandler = useRef<(cmd: string) => void>(() => {})
   menuHandler.current = (cmd) => {
+    if (inWorkflow()) {
+      forwardWorkflowCommand(cmd)
+      return
+    }
     if (!busy && !warning && !dialog) {
       if (cmd === 'close') void closeTab(active)
       else void action(cmd)
@@ -538,7 +639,7 @@ function App() {
     void switchLibrary('start')
     const handler = (e: KeyboardEvent) => keyHandler.current(e)
     const protect = (e: BeforeUnloadEvent) => {
-      if ([...library.values()].some((d) => d.marked || d.buffer?.dirty)) {
+      if ([...library.values()].some((d) => d.marked || d.reviewing || d.buffer?.dirty)) {
         e.preventDefault()
         e.returnValue = true
       }
@@ -578,6 +679,7 @@ function App() {
   const close = () => setDialog(undefined)
   const textDialog = dialog && ['new', 'folder', 'rename', 'copy'].includes(dialog.type)
   const modalTitle: Record<string, string> = {
+    relocate: t('Choose the updated PDF', '选择新版 PDF'),
     new: t('New note', '新建笔记'),
     folder: t('New folder', '新建文件夹'),
     rename: t('Rename', '重命名'),
@@ -699,6 +801,7 @@ function App() {
                         action={action}
                         favorite={favorites.includes(path)}
                         onLink={link}
+                        pdfLinks={doc.kind === 'pdf' ? pdfLinks(doc) : undefined}
                         refresh={refresh}
                         message={message}
                       />
@@ -831,6 +934,21 @@ function App() {
                       </button>
                     </div>
                   </form>
+                )}
+                {dialog.citation && (
+                  <div className="choices">
+                    <p>
+                      {t(
+                        'The original file is unavailable. Choose a PDF from this vault to locate the quote.',
+                        '原文件不可用。请选择知识库中的新版 PDF 来查找引文。',
+                      )}
+                    </p>
+                    {pdfPaths.map((path) => (
+                      <button key={path} onClick={() => void followCitation(dialog.citation!, path)}>
+                        {path}
+                      </button>
+                    ))}
+                  </div>
                 )}
                 {dialog.type === 'vault' && (
                   <div className="choices">

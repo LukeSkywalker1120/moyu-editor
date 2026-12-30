@@ -157,10 +157,22 @@ fn read_file(path: &Path, kind: &str) -> Result<Vec<u8>> {
 
 // Stage next to the destination so the final rename stays on one filesystem.
 fn stage(path: &Path, bytes: &[u8]) -> Result<NamedTempFile> {
-    let mut temp = NamedTempFile::new_in(path.parent().unwrap()).map_err(io_message)?;
+    let mut temp = NamedTempFile::new_in(
+        path.parent()
+            .ok_or(t("Invalid destination.", "无法确定保存位置。"))?,
+    )
+    .map_err(io_message)?;
     temp.write_all(bytes).map_err(io_message)?;
     temp.as_file().sync_all().map_err(io_message)?;
     Ok(temp)
+}
+
+// New vault files and exports must never clobber an existing file.
+pub fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+    stage(path, bytes)?
+        .persist_noclobber(path)
+        .map_err(|e| io_message(e.error))?;
+    Ok(())
 }
 
 impl Vault {
@@ -345,10 +357,7 @@ impl Vault {
             )
             .into());
         }
-        stage(&full, bytes)?
-            .persist_noclobber(full)
-            .map_err(|e| io_message(e.error))?;
-        Ok(())
+        write_new(&full, bytes)
     }
 
     pub fn create_folder(&self, path: &str) -> Result<()> {

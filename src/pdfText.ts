@@ -102,8 +102,43 @@ export function fontBytes(bold: boolean) {
   return data
 }
 
-export function fitSize(line: PdfLine, widthAtSize: number) {
+const loaded = new Map<boolean, Promise<FontFace>>()
+export function prepareFace(bold: boolean) {
+  let promise = loaded.get(bold)
+  if (!promise) {
+    promise = fontBytes(bold)
+      .then((data) => new FontFace('MoyuPDF', data, { weight: bold ? '700' : '400' }).load())
+      .then((face) => {
+        document.fonts.add(face)
+        return face
+      })
+    promise.catch(() => loaded.delete(bold))
+    loaded.set(bold, promise)
+  }
+  return promise
+}
+
+export function fitSize(line: Pick<PdfLine, 'size' | 'limit'>, widthAtSize: number) {
   return widthAtSize > line.limit ? (line.size * line.limit) / widthAtSize : line.size
+}
+
+// PDF font subsets belong to one document. Editing and printing both reuse
+// the loaded bytes, and each document embeds a face at most once.
+export async function pdfFonts(doc: import('pdf-lib').PDFDocument) {
+  doc.registerFontkit((await import('@pdf-lib/fontkit')).default)
+  async function embed(bold: boolean) {
+    const font = await doc.embedFont(await fontBytes(bold), {
+      subset: true,
+      features: { liga: false, clig: false },
+    })
+    return { font, coverage: new Set(font.getCharacterSet()) }
+  }
+  const faces = new Map<boolean, ReturnType<typeof embed>>()
+  return (bold: boolean) => {
+    let face = faces.get(bold)
+    if (!face) faces.set(bold, (face = embed(bold)))
+    return face
+  }
 }
 
 type TextPage = { source: number; changes: Changes }
@@ -120,27 +155,14 @@ export async function replaceText(bytes: Uint8Array, pages: TextPage[]) {
       ids: [...changes.values()].flatMap((c) => c.line.ids),
     })),
   )
-  const [{ PDFDocument, rgb }, { default: fontkit }] = await Promise.all([
-    import('pdf-lib'),
-    import('@pdf-lib/fontkit'),
-  ])
+  const { PDFDocument, rgb } = await import('pdf-lib')
   const doc = await PDFDocument.load(removed, { updateMetadata: false })
-  doc.registerFontkit(fontkit)
-  const faces = new Map<boolean, { font: import('pdf-lib').PDFFont; coverage: Set<number> }>()
+  const getFace = await pdfFonts(doc)
   for (const { source, changes } of edited) {
     const page = doc.getPage(source - 1)
     for (const { line, text } of changes.values()) {
       if (!text.trim()) continue
-      let entry = faces.get(line.bold)
-      if (!entry) {
-        const font = await doc.embedFont(await fontBytes(line.bold), {
-          subset: true,
-          features: { liga: false, clig: false },
-        })
-        entry = { font, coverage: new Set(font.getCharacterSet()) }
-        faces.set(line.bold, entry)
-      }
-      const { font, coverage } = entry
+      const { font, coverage } = await getFace(line.bold)
       const missing = [...text].find((char) => !coverage.has(char.codePointAt(0)!))
       if (missing)
         throw new Error(

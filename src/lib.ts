@@ -96,20 +96,29 @@ export function objectUrl(bytes: Uint8Array, path: string) {
   )
 }
 
-export function loadImage(img: HTMLImageElement, path: string) {
+// Reader and PDF export wait on the same local image resource. Editor widgets
+// need only the disposer. No network or data URLs from the document are used.
+export function imageResource(img: HTMLImageElement, path: string) {
   let disposed = false
   let url = ''
-  if (/\.(jpe?g|png|webp|gif)$/i.test(path)) {
-    binary(path)
-      .then((data) => {
-        if (!disposed) img.src = url = objectUrl(data, path)
-      })
-      .catch(() => {
-        img.alt = t('Could not load image ', '无法打开图片　') + filename(path)
-      })
+  const ready = /\.(jpe?g|png|webp|gif)$/i.test(path)
+    ? binary(path)
+        .then((data) => {
+          if (!disposed) img.src = url = objectUrl(data, path)
+        })
+        .catch(() => {
+          img.alt = t('Could not load image ', '无法打开图片　') + filename(path)
+        })
+    : Promise.resolve()
+  return {
+    ready,
+    dispose() {
+      disposed = true
+      if (url) URL.revokeObjectURL(url)
+    },
   }
-  return () => {
-    disposed = true
-    if (url) URL.revokeObjectURL(url)
-  }
+}
+
+export function loadImage(img: HTMLImageElement, path: string) {
+  return imageResource(img, path).dispose
 }

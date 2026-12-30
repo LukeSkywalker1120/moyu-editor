@@ -4,7 +4,7 @@
 
 Moyu is a local-first Markdown and PDF editor built with Rust and Tauri. Open a folder, link notes to documents, and edit PDF text without leaving your workspace. Your files stay on your computer.
 
-[Quick start](#quick-start) · [Edit a PDF](#edit-a-pdf) · [Keyboard shortcuts](#keyboard-shortcuts) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Quick start](#quick-start) · [Edit a PDF](#edit-a-pdf) · [Check revisions](#check-revisions) · [Cite text](#cite-text) · [Export notes](#export-notes) · [Keyboard shortcuts](#keyboard-shortcuts) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 ![Moyu showing a Markdown travel journal, file tree, outline, and graph of linked notes](docs/workspace.png)
 
@@ -59,7 +59,29 @@ Drag with **Highlight** to mark a passage. Choose **Text annotation**, click the
 
 ![Highlighting a passage and adding a note in the PDF editor](docs/pdf.png)
 
-Export flattens annotations onto the page. Deleting or reordering pages rebuilds the document and may discard bookmarks and form metadata. Do not use text edits or deletions to redact sensitive information.
+Export flattens highlights. New text notes are stored as PDF FreeText annotations with a printable appearance so another reviewer can read the request. Deleting or reordering pages rebuilds the document and may discard bookmarks and form metadata. Do not use text edits or deletions to redact sensitive information.
+
+## Check revisions
+
+1. Open the original PDF, choose **Check revisions**, and select a revised PDF. Both files stay on your computer.
+2. Leave the list empty to use text comments such as `8 am → 9 am`. You can also paste a list of changes, one pair per line with an arrow or tab between the old and new text. A pasted list takes precedence over PDF comments.
+3. Compare the highlighted text and page numbers. Record a decision for each request and choose **Export report** to save the decisions and excerpts as Markdown before closing the check.
+
+Check up to 500 requests at a time. Review duplicate phrases, rewrites, skipped comments, and pages with no extractable text manually. A text match cannot verify artwork, layout, or meaning.
+
+![Moyu flagging an unchanged 48-hour shipping time after a request for 72 hours](docs/review.png)
+
+## Cite text
+
+In a PDF, choose **Cite** and click a line. Copy the link or append it to an open Markdown note. The wiki link includes the original file path, page number, quoted text, and some surrounding text. Keep this in mind when sharing notes.
+
+Follow the citation to locate and highlight the passage. If you saved a new edition under another name, import it into the same vault and choose **Find in another PDF**. Review any approximate or duplicate matches, then choose **Update note link**. You can undo the edit in the note. Ordinary file links lack the text needed to relocate a passage.
+
+## Export notes
+
+Click the printer in a Markdown note or choose **More actions → Export PDF**. Preview A4 pages, change the font size, and optionally start each H2 on a new page. Choose **Save PDF** to save the exact file in the preview. Moyu keeps headings with their content where possible, scales local images, keeps individual table rows together, and repeats table headers across pages.
+
+Most text remains searchable. Links appear as styled text. A warning identifies characters outside the bundled font, which are rendered as images using local system fonts. If a single table row exceeds the page height, split it or reduce the font size.
 
 ## Keyboard shortcuts
 
@@ -78,8 +100,8 @@ Export flattens annotations onto the page. Deleting or reordering pages rebuilds
 
 | Format | Features |
 | --- | --- |
-| Markdown (`.md`, `.markdown`) | Live preview, source and reading modes, tables, tasks, local images, outlines, and backlinks |
-| PDF | In-place line editing, page navigation, zoom, highlights, text annotations, rotation, reordering, deletion, and copy export |
+| Markdown (`.md`, `.markdown`) | Live preview, source and reading modes, tables, tasks, local images, outlines, backlinks, A4 preview and export |
+| PDF | In-place line editing, page navigation, zoom, highlights, text annotations, rotation, reordering, deletion, revision checks, relocatable citations, and copy export |
 | UTF-8 text | Edit TXT, JSON, TOML, YAML, CSV, Rust, JavaScript, TypeScript, Python, HTML, CSS, and more |
 | Images | Preview PNG, JPEG, WebP, and GIF |
 
@@ -104,6 +126,7 @@ With Google Chrome installed and `npm run dev` running, use a separate terminal 
 
 - `npm run smoke` covers writing, saving, navigation, search, PDF export, and narrow screens.
 - `npm run test:pdf` edits Chinese and English PDF text and reopens the export to check text extraction, glyph rendering, undo, redo, and re-editing.
+- `npm run test:workflows` checks comment round trips, revision reports, relocated citations, and paginated tables.
 - `npm run test:language` checks language switching, separate sample vaults, and persistence across reloads.
 
 Moyu is an independent open-source project. See the [contribution guide](CONTRIBUTING.md) and [third-party notices](THIRD_PARTY_NOTICES.md).

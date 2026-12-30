@@ -7,7 +7,6 @@ use serde::Serialize;
 use std::{
     collections::BTreeMap,
     fs,
-    io::Write,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -304,37 +303,28 @@ async fn export_pdf(request: tauri::ipc::Request<'_>) -> Result<bool> {
     if !bytes.starts_with(b"%PDF-") {
         return Err(t("Invalid PDF.", "不是有效的 PDF").into());
     }
-    let safe_name = t("Edited copy.pdf", "批注副本.pdf");
+    save_copy(t("Edited copy.pdf", "编辑副本.pdf"), "PDF", "pdf", bytes).await
+}
+
+#[tauri::command]
+async fn export_report(name: String, text: String) -> Result<bool> {
+    if !name.ends_with(".md") || name.chars().any(|c| c.is_control() || "/\\:".contains(c)) {
+        return Err(t("Invalid report name.", "核对单文件名无效。").into());
+    }
+    save_copy(&name, "Markdown", "md", text.as_bytes()).await
+}
+
+async fn save_copy(name: &str, label: &str, ext: &str, bytes: &[u8]) -> Result<bool> {
     let Some(file) = rfd::AsyncFileDialog::new()
-        .set_file_name(safe_name)
-        .add_filter("PDF", &["pdf"])
+        .set_file_name(name)
+        .add_filter(label, &[ext])
         .save_file()
         .await
     else {
         return Ok(false);
     };
-    write_pdf_copy(&file.path().with_extension("pdf"), bytes)?;
+    vault::write_new(&file.path().with_extension(ext), bytes)?;
     Ok(true)
-}
-
-fn write_pdf_copy(dest: &Path, bytes: &[u8]) -> Result<()> {
-    let mut tmp = tempfile::NamedTempFile::new_in(dest.parent().ok_or(t(
-        "Could not determine the export location.",
-        "无法确定导出位置",
-    ))?)
-    .map_err(msg)?;
-    tmp.write_all(bytes).map_err(msg)?;
-    tmp.as_file().sync_all().map_err(msg)?;
-    tmp.persist_noclobber(dest).map_err(|e| {
-        format!(
-            "{} {e}",
-            t(
-                "Could not export. Choose a new filename.",
-                "无法导出，请使用新的文件名。"
-            )
-        )
-    })?;
-    Ok(())
 }
 
 #[tauri::command]
@@ -371,6 +361,7 @@ fn main() {
             index_links,
             import_file,
             export_pdf,
+            export_report,
             reveal,
             open_url
         ])
@@ -385,8 +376,8 @@ mod tests {
     fn exported_pdf_cannot_replace_existing_file() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("original.pdf");
-        write_pdf_copy(&path, EN.guide).unwrap();
-        assert!(write_pdf_copy(&path, b"%PDF-other").is_err());
+        vault::write_new(&path, EN.guide).unwrap();
+        assert!(vault::write_new(&path, b"%PDF-other").is_err());
         assert_eq!(fs::read(path).unwrap(), EN.guide);
         assert_eq!(tmp.path().read_dir().unwrap().count(), 1);
     }
