@@ -21,6 +21,7 @@ import {
   MoveHorizontal,
   MoveRight,
   Plus,
+  PencilLine,
   Redo2,
   RotateCw,
   Type,
@@ -30,6 +31,8 @@ import {
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import { replaceText, type Replacement, type Changes } from './pdfText'
+import PdfTextLayer from './PdfTextLayer'
 import './pdf.css'
 
 GlobalWorkerOptions.workerSrc = workerUrl
@@ -50,19 +53,30 @@ type Mark = Point & {
   height: number
   image?: string
 }
-type Tool = 'pan' | 'highlight' | 'text'
+type Tool = 'pan' | 'highlight' | 'text' | 'edit'
 type PageAction = 'rotate' | 'remove' | 'earlier' | 'later'
-type Edit = { index: number } & ({ type: PageAction } | { type: 'mark'; mark: Mark })
-type Sheet = { source: number; turn: number; marks: Mark[] }
+type Edit = { index: number } & (
+  { type: PageAction } | { type: 'mark'; mark: Mark } | { type: 'replace'; value: Replacement }
+)
+type Sheet = { source: number; turn: number; marks: Mark[]; changes: Changes }
 
 // Page indexes in edits refer to the order at that step of the undo history.
 // The immutable source number always points back to the original PDF.
 function layout(count: number, edits: Edit[]) {
-  const pages: Sheet[] = Array.from({ length: count }, (_, i) => ({ source: i + 1, turn: 0, marks: [] }))
+  const pages: Sheet[] = Array.from({ length: count }, (_, i) => ({
+    source: i + 1,
+    turn: 0,
+    marks: [],
+    changes: new Map(),
+  }))
   for (const edit of edits) {
     const page = pages[edit.index]
     if (edit.type === 'mark') page.marks.push(edit.mark)
-    else if (edit.type === 'rotate') page.turn = (page.turn + 90) % 360
+    else if (edit.type === 'replace') {
+      const { line, text } = edit.value
+      if (text === line.original) page.changes.delete(line.ids[0])
+      else page.changes.set(line.ids[0], edit.value)
+    } else if (edit.type === 'rotate') page.turn = (page.turn + 90) % 360
     else {
       pages.splice(edit.index, 1)
       if (edit.type !== 'remove') pages.splice(edit.index + shift(edit.type), 0, page)
@@ -149,8 +163,8 @@ function textStamp(view: PageViewport, at: Point, text: string): Mark {
 async function exportPdf(bytes: Uint8Array, pdf: PDFDocumentProxy, edits: Edit[]) {
   if (!edits.length) return bytes.slice()
   const { PDFDocument, rgb, degrees, BlendMode } = await import('pdf-lib')
-  const original = await PDFDocument.load(bytes, { updateMetadata: false })
   const sheets = layout(pdf.numPages, edits)
+  const original = await PDFDocument.load(await replaceText(bytes, sheets), { updateMetadata: false })
   let output = original
   if (sheets.length !== pdf.numPages || sheets.some((s, i) => s.source !== i + 1)) {
     // Rebuild the selected pages so removed pages are not left in the PDF object tree.
@@ -191,6 +205,16 @@ async function exportPdf(bytes: Uint8Array, pdf: PDFDocumentProxy, edits: Edit[]
   return output.save({ updateFieldAppearances: false })
 }
 
+function openPdf(bytes: Uint8Array) {
+  const assets = new URL('./pdfjs/', document.baseURI).href
+  return getDocument({
+    data: bytes,
+    cMapUrl: assets + 'cmaps/',
+    cMapPacked: true,
+    standardFontDataUrl: assets + 'standard_fonts/',
+    wasmUrl: assets + 'wasm/',
+  })
+}
 const PdfEditor = forwardRef<PdfHandle, Props>(function PdfEditor(props, ref) {
   const { bytes, path } = props
   const [pdf, setPdf] = useState<PDFDocumentProxy>()
@@ -200,15 +224,8 @@ const PdfEditor = forwardRef<PdfHandle, Props>(function PdfEditor(props, ref) {
     setPdf(undefined)
     setError('')
     let alive = true
-    const assets = new URL('./pdfjs/', document.baseURI).href
-    const task = getDocument({
-      // PDF.js transfers its input buffer to the worker. Keep the original for export.
-      data: bytes.slice(),
-      cMapUrl: assets + 'cmaps/',
-      cMapPacked: true,
-      standardFontDataUrl: assets + 'standard_fonts/',
-      wasmUrl: assets + 'wasm/',
-    })
+    // PDF.js transfers its input to the worker. Keep the original bytes for editing.
+    const task = openPdf(bytes.slice())
     task.promise
       .then((doc) => {
         if (alive) setPdf(doc)
@@ -250,19 +267,32 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
   const [saved, setSaved] = useState<Edit[]>([])
   const [redoStack, setRedoStack] = useState<Edit[]>([])
   const [draft, setDraft] = useState<{ at: Point; text: string }>()
+  const [replacement, setReplacement] = useState<Replacement>()
+  const [hint, setHint] = useState('')
+  const [rendered, setRendered] = useState('')
   const [preview, setPreview] = useState<Mark>()
   const start = useRef<Point | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [renderError, setRenderError] = useState('')
   const sheets = useMemo(() => layout(pdf.numPages, edits), [pdf.numPages, edits])
-  const { source, turn, marks } = sheets[pageNo - 1]
+  const { source, turn, marks, changes } = sheets[pageNo - 1]
+  const pendingChange =
+    replacement &&
+    replacement.text !== (changes.get(replacement.line.ids[0])?.text ?? replacement.line.original)
+  // A mark or a zoom change shouldn't trigger font embedding and a new PDF parse.
+  const textKey = JSON.stringify([source, ...[...changes].map(([id, v]) => [id, v.text])])
+  const [modified, setModified] = useState<{ key: string; page: PDFPageProxy }>()
+  const visiblePage = changes.size ? (modified?.key === textKey ? modified.page : undefined) : page
   const rotation = ((page?.rotate ?? 0) + turn) % 360
   const view = page?.pageNumber === source ? page.getViewport({ scale: 1, rotation }) : undefined
   const fit = view && stageWidth ? stageWidth / view.width : 1
   const scale = zoom ?? fit
   const dirty =
-    !!draft?.text.trim() || edits.length !== saved.length || edits.some((edit, i) => edit !== saved[i])
+    !!pendingChange ||
+    !!draft?.text.trim() ||
+    edits.length !== saved.length ||
+    edits.some((edit, i) => edit !== saved[i])
 
   const reportChange = useEffectEvent(onDirtyChange)
   useEffect(() => {
@@ -298,10 +328,36 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
     }
   }, [pdf, source])
 
+  // Once the edit is committed, preview the actual rewritten content stream.
+  // While typing, the in-page input updates without rebuilding the PDF.
   useEffect(() => {
-    if (!page || page.pageNumber !== source || !canvasHost.current) return
+    setModified(undefined)
     setRenderError('')
-    const viewport = page.getViewport({ scale, rotation })
+    if (!changes.size) return
+    let alive = true
+    let task: ReturnType<typeof openPdf> | undefined
+    const id = setTimeout(async () => {
+      try {
+        const updated = await replaceText(bytes, [{ source, changes }])
+        if (!alive) return
+        task = openPdf(updated)
+        const result = await (await task.promise).getPage(source)
+        if (alive) setModified({ key: textKey, page: result })
+      } catch (e) {
+        if (alive) setRenderError(e instanceof Error ? e.message : '无法预览修改，请撤销后重试。')
+      }
+    }, 60)
+    return () => {
+      alive = false
+      clearTimeout(id)
+      void task?.destroy()
+    }
+  }, [bytes, textKey])
+
+  useEffect(() => {
+    if (!visiblePage || visiblePage.pageNumber !== source || !canvasHost.current || !view) return
+    setRenderError('')
+    const viewport = visiblePage.getViewport({ scale, rotation })
     // Limit backing-store memory even for large engineering drawings.
     const dpr = Math.min(
       window.devicePixelRatio || 1,
@@ -311,11 +367,14 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.floor(viewport.width * dpr))
     canvas.height = Math.max(1, Math.floor(viewport.height * dpr))
-    const render = page.render({ canvas, viewport, transform: [dpr, 0, 0, dpr, 0, 0] })
+    const render = visiblePage.render({ canvas, viewport, transform: [dpr, 0, 0, dpr, 0, 0] })
     let disposed = false
     render.promise
       .then(() => {
-        if (!disposed) canvasHost.current?.replaceChildren(canvas)
+        if (!disposed) {
+          canvasHost.current?.replaceChildren(canvas)
+          setRendered(textKey)
+        }
       })
       .catch(() => {
         if (!disposed) setRenderError('此页渲染失败，请尝试缩小页面。')
@@ -324,7 +383,7 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
       disposed = true
       render.cancel()
     }
-  }, [page, source, scale, rotation])
+  }, [page, visiblePage, source, scale, rotation, textKey])
 
   function record(edit: Edit, previous = edits) {
     const next = [...previous, edit]
@@ -334,6 +393,10 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
   }
 
   function commitDraft() {
+    if (replacement) {
+      setReplacement(undefined)
+      return pendingChange ? record({ index: pageNo - 1, type: 'replace', value: replacement }) : edits
+    }
     const text = draft?.text.trim()
     setDraft(undefined)
     return draft && text && view
@@ -364,7 +427,7 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
 
   function history(redo: boolean) {
     const last = (redo ? redoStack : edits).at(-1)
-    if (!last || draft) return
+    if (!last || draft || replacement) return
     cancelDrag()
     setPageNo(
       redo
@@ -390,7 +453,13 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
       if (done) setSaved(snapshot)
       return done
     } catch (err) {
-      setError(typeof err === 'string' ? err : '导出失败，请检查 PDF 是否加密，以及保存位置是否可写。')
+      setError(
+        err instanceof Error
+          ? err.message
+          : typeof err === 'string'
+            ? err
+            : '导出失败，请检查 PDF 是否加密，以及保存位置是否可写。',
+      )
       return false
     } finally {
       setSaving(false)
@@ -435,6 +504,7 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
 
   function begin(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0 || !e.isPrimary) return
+    if (tool === 'edit') return
     const at = point(e)
     if (tool === 'text') {
       commitDraft()
@@ -508,6 +578,19 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
           <MoveHorizontal />
         </button>
         <span className="pdf-divider" />
+        <button
+          className="pdf-edit-tool"
+          title="编辑原文"
+          aria-pressed={tool === 'edit'}
+          onClick={() => {
+            commitDraft()
+            cancelDrag()
+            setTool(tool === 'edit' ? 'pan' : 'edit')
+          }}
+        >
+          <PencilLine />
+          <span>编辑原文</span>
+        </button>
         {tools.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -541,7 +624,11 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
           <FileMinus2 />
         </button>
         <span className="pdf-divider" />
-        <button title="撤销" disabled={!edits.length || !!draft} onClick={() => history(false)}>
+        <button
+          title="撤销"
+          disabled={(!edits.length && !pendingChange) || !!draft}
+          onClick={() => history(false)}
+        >
           <Undo2 />
         </button>
         <button title="重做" disabled={!redoStack.length || !!draft} onClick={() => history(true)}>
@@ -578,6 +665,20 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
             onLostPointerCapture={cancelDrag}
           >
             <div className="pdf-canvas" key={rotation} ref={canvasHost} aria-label={`第 ${pageNo} 页`} />
+            <PdfTextLayer
+              key={source}
+              view={view}
+              scale={scale}
+              source={source}
+              bytes={bytes}
+              changes={changes}
+              enabled={tool === 'edit'}
+              pending={rendered !== textKey}
+              draft={replacement}
+              onDraft={setReplacement}
+              onCommit={commitDraft}
+              onHint={setHint}
+            />
             {(preview ? [...marks, preview] : marks).map((m, i) => (
               <div
                 key={i}
@@ -626,7 +727,15 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
         </form>
       ) : (
         tool !== 'pan' && (
-          <div className="pdf-hint">{tool === 'text' ? '单击页面添加文字批注' : '拖动鼠标高亮选区'}</div>
+          <div className="pdf-hint">
+            {tool === 'edit'
+              ? replacement
+                ? '回车确认 · Esc 取消 · 长文字自动缩小'
+                : hint
+              : tool === 'text'
+                ? '单击页面添加文字批注'
+                : '拖动鼠标高亮选区'}
+          </div>
         )
       )}
     </div>

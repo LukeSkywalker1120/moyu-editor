@@ -1,6 +1,6 @@
 # 墨屿 Moyu
 
-一个用 Rust 和 Tauri 构建的本地桌面编辑器。打开一个文件夹，在 Markdown 笔记里链接资料，给 PDF 做批注，再把整理好的文件保存在自己的电脑上。
+一个用 Rust 和 Tauri 构建的本地桌面编辑器。打开一个文件夹，在 Markdown 笔记里链接资料，直接修改 PDF 原文或添加批注。文件保存在自己的电脑上。
 
 [快速运行](#快速运行) · [编辑 PDF](#编辑-pdf) · [参与开发](CONTRIBUTING.md) · [MIT 许可证](LICENSE)
 
@@ -19,11 +19,19 @@
 
 ## 编辑 PDF
 
-在文件树中打开 PDF。选择高亮工具并拖动鼠标，或选择文字批注工具，单击页面后输入文字并按回车。使用工具栏旋转、前移、后移或删除当前页。批注和页面操作都能撤销、重做。
+1. 从文件树打开 PDF，例如示例库里的《路线手册.pdf》。点击工具栏的「编辑原文」，可修改的文字会标成淡紫色。
+2. 单击一行，直接输入新文字。输入时可以看到变化，按回车或点击其他位置确认，按 Esc 取消。清空一行并确认即可删除该行。
+3. 点击「导出副本」或按 ⌘ S（Windows / Linux 用 Ctrl S）保存新的 PDF。修改过的文字仍可搜索、复制和再次编辑。原件保持不变，请在关闭前导出需要保留的修改。
+
+![在 PDF 页面上直接修改中文标题](docs/pdf-text.png)
+
+适合修改横排中英文的标题、日期和短句。新文字使用内置的 Noto Sans SC 字体，字形可能与原文略有不同。内容超出可用宽度时会缩小字号，后面的段落不会自动重新排版。扫描图片、已转为轮廓的字、竖排文字和嵌套在表单对象中的文字暂不支持直接修改。当前版本不提供 OCR，也不支持加密 PDF。
+
+选择高亮工具并拖动鼠标，或选择文字批注工具，单击页面后输入文字并按回车。使用工具栏旋转、前移、后移或删除当前页。原文修改、批注和页面操作都能撤销、重做。
 
 ![PDF 阅读与批注工具](docs/pdf.png)
 
-点「导出副本」生成新的 PDF。导出时批注会合并到页面，原件保持不变。关闭前请导出需要保留的修改。删除或重排页面会重建文档，书签和表单元数据可能无法保留。当前版本不支持直接改写已有正文、OCR 或打开加密 PDF。
+导出时批注会合并到页面。删除或重排页面会重建文档，书签和表单元数据可能无法保留。请勿将文字替换或删除用于敏感信息脱密。
 
 ## 快速运行
 
@@ -66,7 +74,7 @@ open src-tauri/target/release/bundle/macos/Moyu.app
 | 格式 | 能力 |
 | --- | --- |
 | Markdown（`.md`、`.markdown`） | 实时编辑、源码、阅读、表格、任务列表、本地图片、大纲、双向链接 |
-| PDF | 翻页、缩放、高亮、中文批注、旋转、调整页序、删除页面、导出副本 |
+| PDF | 逐行修改原文、翻页、缩放、高亮、中文批注、旋转、调整页序、删除页面、导出副本 |
 | UTF-8 文本 | 编辑 TXT、JSON、TOML、YAML、CSV、Rust、JS、TS、Python、HTML、CSS 等 |
 | 图片 | 预览 PNG、JPEG、WebP 和 GIF |
 
@@ -77,7 +85,7 @@ open src-tauri/target/release/bundle/macos/Moyu.app
 - [Rust 文件层](src-tauri/src/vault.rs) 管理路径、编码、大小限制、版本冲突和原子写入。
 - [Tauri 命令](src-tauri/src/main.rs) 负责目录选择、示例库、搜索、双链索引和文件导入导出。
 - [React 与 TypeScript 界面](src/main.tsx) 使用 CodeMirror 6 编辑文本、Markdown-it 渲染阅读视图、D3 Force 绘制关系图。
-- [PDF 编辑器](src/PdfEditor.tsx) 使用 PDF.js 渲染页面，使用 pdf-lib 生成副本。
+- [PDF 编辑器](src/PdfEditor.tsx) 使用 PDF.js 渲染页面。[本地 PDFium 线程](src/pdfEngine.worker.ts) 识别并移除选中的文字对象，[文字写入模块](src/pdfText.ts) 使用 pdf-lib 和 fontkit 嵌入新文字，预览和导出使用相同的处理流程。
 
 ```sh
 npm test
@@ -85,6 +93,9 @@ npm run build
 cargo test --manifest-path src-tauri/Cargo.toml --locked
 ```
 
-安装 Google Chrome 后，可以在 `npm run dev` 运行时另开终端执行 `npm run smoke`。该测试使用临时浏览器会话，覆盖写作、保存、跳转、搜索、PDF 导出及窄屏操作。
+安装 Google Chrome 后，在 `npm run dev` 运行时另开终端执行以下测试。测试使用临时浏览器会话。
+
+- `npm run smoke` 覆盖写作、保存、跳转、搜索、PDF 导出及窄屏操作。
+- `npm run test:pdf` 修改中英文原文并重新打开导出的 PDF，检查文字提取、中文显示、再次编辑、撤销和重做，以及无文字页面的提示。
 
 墨屿是独立的开源项目。欢迎阅读[贡献指南](CONTRIBUTING.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。

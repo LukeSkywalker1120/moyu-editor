@@ -265,3 +265,76 @@
     padding-block: 6px;
   }
 }
+
+.pdf-paper[data-tool='edit'] {
+  cursor: default;
+}
+.pdf-editor .pdf-edit-tool {
+  font-size: 12px;
+  font-weight: 550;
+  padding: 0 8px;
+  color: #5748cc;
+}
+.pdf-inline {
+  position: absolute;
+  z-index: 2;
+}
+.pdf-inline input,
+.pdf-inline-pending,
+.pdf-inline .pdf-text-target {
+  position: absolute;
+  display: block;
+  left: 0;
+  border: none;
+  min-width: 0;
+  border-radius: 2px;
+  padding: 0;
+  margin: 0;
+  white-space: pre;
+  font-kerning: none;
+  overflow: hidden;
+}
+.pdf-inline input,
+.pdf-inline .pdf-text-target {
+  pointer-events: auto;
+  cursor: text;
+  touch-action: auto;
+}
+.pdf-inline .pdf-text-target {
+  background: #7162db0a;
+  box-shadow: inset 0 -1px #6958dd55;
+}
+.pdf-inline .pdf-text-target:hover:enabled,
+.pdf-inline .pdf-text-target:focus-visible {
+  background: #6650ea21;
+  outline: 1px solid #8871ee;
+}
+.pdf-inline:has(input) {
+  z-index: 4;
+}
+.pdf-inline input {
+  background: #fff;
+  user-select: text;
+  -webkit-user-select: text;
+  outline: 2px solid var(--primary);
+  box-shadow: 0 0 0 4px #e0ddff9e;
+  caret-color: var(--primary);
+}
+.pdf-inline input:focus-visible {
+  outline: 2px solid var(--primary);
+}
+.pdf-inline-pending {
+  background: white;
+}
+.pdf-hint {
+  z-index: 5;
+  max-width: 92%;
+  text-align: center;
+}
+@container (max-width:810px) {
+  .pdf-editor .pdf-toolbar {
+    flex-wrap: wrap;
+    flex-basis: auto;
+    padding-block: 6px;
+  }
+}

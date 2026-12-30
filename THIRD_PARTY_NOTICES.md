@@ -12,6 +12,15 @@
 | Lucide 图标 | ISC，源自 Feather 的图标另受 MIT 许可 |
 | DOMPurify | MPL-2.0 或 Apache-2.0 |
 | Mozilla PDF.js（pdfjs-dist） | Apache-2.0 |
+| @embedpdf/pdfium、@pdf-lib/fontkit | MIT |
+| PDFium | BSD 三条款，另含第三方组件声明 |
+| Noto Sans SC（由 @expo-google-fonts/noto-sans-sc 提供） | 字体采用 SIL OFL 1.1，封装代码采用 MIT |
+
+## PDF 原文编辑
+
+构建时将 EmbedPDF、PDFium 和 Noto Sans SC 的许可声明分别复制到 `public/licenses/embedpdf.txt`、`public/licenses/pdfium.txt` 和 `public/licenses/noto-sans-sc.txt`。这些文件随应用一起打包。
+
+Noto Sans SC 字体版权归 Adobe 所有（Copyright 2014–2021 Adobe，保留字体名称 “Source”）。[构建脚本](scripts/pdf-fonts.mjs) 对常规和粗体字体的字形数据做字节对齐并更新偏移量及校验和，以便嵌入 PDF 字体子集。字形轮廓保持不变，处理后的字体仍采用 SIL OFL 1.1。
 
 ## PDF.js 离线资源
 

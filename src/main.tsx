@@ -773,7 +773,7 @@ function App() {
                       管理知识库
                     </button>
                     <small>
-                      墨屿 Moyu　0.1.0　·　MIT
+                      墨屿 Moyu　0.2.0　·　MIT
                       <br />
                       {native
                         ? '文档保存在本机，文本自动保存。'
