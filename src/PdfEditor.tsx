@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import {
   forwardRef,
   useEffect,
@@ -90,9 +91,9 @@ function shift(action: Edit['type']) {
 }
 
 const tools = [
-  { id: 'pan', icon: Hand, label: '拖动页面' },
-  { id: 'highlight', icon: Highlighter, label: '高亮' },
-  { id: 'text', icon: Type, label: '文字批注' },
+  { id: 'pan', icon: Hand, label: t('Pan', '拖动页面') },
+  { id: 'highlight', icon: Highlighter, label: t('Highlight', '高亮') },
+  { id: 'text', icon: Type, label: t('Text annotation', '文字批注') },
 ] as const
 
 // Coordinates always use the displayed PDF viewport at scale 1, independent
@@ -234,8 +235,14 @@ const PdfEditor = forwardRef<PdfHandle, Props>(function PdfEditor(props, ref) {
         if (alive)
           setError(
             err.name === 'PasswordException'
-              ? '此 PDF 需要密码，请先解密再打开。'
-              : '无法打开此 PDF，请确认文件完整且格式正确。',
+              ? t(
+                  'This PDF requires a password. Unlock it before opening it in Moyu.',
+                  '此 PDF 需要密码，请先解密再打开。',
+                )
+              : t(
+                  'Could not open this PDF. Check that the file is complete and valid.',
+                  '无法打开此 PDF，请确认文件完整且格式正确。',
+                ),
           )
       })
     return () => {
@@ -247,7 +254,7 @@ const PdfEditor = forwardRef<PdfHandle, Props>(function PdfEditor(props, ref) {
   if (pdf) return <PdfPages {...props} pdf={pdf} ref={ref} />
   return (
     <div className="pdf-message" role="status" title={path}>
-      {error || '正在打开 PDF…'}
+      {error || t('Opening PDF…', '正在打开 PDF…')}
     </div>
   )
 })
@@ -320,7 +327,7 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
         setPage(result)
       })
       .catch(() => {
-        if (!disposed) setRenderError('无法加载此页。')
+        if (!disposed) setRenderError(t('Could not load this page.', '无法加载此页。'))
       })
     return () => {
       disposed = true
@@ -344,7 +351,12 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
         const result = await (await task.promise).getPage(source)
         if (alive) setModified({ key: textKey, page: result })
       } catch (e) {
-        if (alive) setRenderError(e instanceof Error ? e.message : '无法预览修改，请撤销后重试。')
+        if (alive)
+          setRenderError(
+            e instanceof Error
+              ? e.message
+              : t('Could not preview the changes. Undo and try again.', '无法预览修改，请撤销后重试。'),
+          )
       }
     }, 60)
     return () => {
@@ -377,7 +389,10 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
         }
       })
       .catch(() => {
-        if (!disposed) setRenderError('此页渲染失败，请尝试缩小页面。')
+        if (!disposed)
+          setRenderError(
+            t('Could not render this page. Try zooming out.', '此页渲染失败，请尝试缩小页面。'),
+          )
       })
     return () => {
       disposed = true
@@ -458,7 +473,10 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
           ? err.message
           : typeof err === 'string'
             ? err
-            : '导出失败，请检查 PDF 是否加密，以及保存位置是否可写。',
+            : t(
+                'Export failed. Check that the PDF is unlocked and the folder is writable.',
+                '导出失败，请检查 PDF 是否加密，以及保存位置是否可写。',
+              ),
       )
       return false
     } finally {
@@ -540,13 +558,17 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
 
   return (
     <div className="pdf-editor" aria-label={path}>
-      <div className="pdf-toolbar" role="toolbar" aria-label="PDF 工具">
-        <button title="上一页" disabled={pageNo === 1} onClick={() => goTo(pageNo - 1)}>
+      <div className="pdf-toolbar" role="toolbar" aria-label={t('PDF tools', 'PDF 工具')}>
+        <button
+          title={t('Previous page', '上一页')}
+          disabled={pageNo === 1}
+          onClick={() => goTo(pageNo - 1)}
+        >
           <ChevronLeft />
         </button>
         <input
           key={pageNo}
-          aria-label="页码"
+          aria-label={t('Page number', '页码')}
           defaultValue={pageNo}
           inputMode="numeric"
           style={{ width: Math.max(32, String(sheets.length).length * 9 + 12) }}
@@ -561,26 +583,34 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
           }}
         />
         <span className="pdf-total">/ {sheets.length}</span>
-        <button title="下一页" disabled={pageNo === sheets.length} onClick={() => goTo(pageNo + 1)}>
+        <button
+          title={t('Next page', '下一页')}
+          disabled={pageNo === sheets.length}
+          onClick={() => goTo(pageNo + 1)}
+        >
           <ChevronRight />
         </button>
         <span className="pdf-divider" />
-        <button title="缩小" disabled={scale <= 0.1} onClick={() => changeZoom(1 / 1.2)}>
+        <button title={t('Zoom out', '缩小')} disabled={scale <= 0.1} onClick={() => changeZoom(1 / 1.2)}>
           <Minus />
         </button>
-        <button className="pdf-scale" title="原始大小" onClick={() => setZoom(1)}>
+        <button className="pdf-scale" title={t('Actual size', '原始大小')} onClick={() => setZoom(1)}>
           {Math.round(scale * 100)}%
         </button>
-        <button title="放大" disabled={scale >= 6} onClick={() => changeZoom(1.2)}>
+        <button title={t('Zoom in', '放大')} disabled={scale >= 6} onClick={() => changeZoom(1.2)}>
           <Plus />
         </button>
-        <button title="适合宽度" aria-pressed={zoom === null} onClick={() => setZoom(null)}>
+        <button
+          title={t('Fit to width', '适合宽度')}
+          aria-pressed={zoom === null}
+          onClick={() => setZoom(null)}
+        >
           <MoveHorizontal />
         </button>
         <span className="pdf-divider" />
         <button
           className="pdf-edit-tool"
-          title="编辑原文"
+          title={t('Edit text', '编辑原文')}
           aria-pressed={tool === 'edit'}
           onClick={() => {
             commitDraft()
@@ -589,7 +619,7 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
           }}
         >
           <PencilLine />
-          <span>编辑原文</span>
+          <span>{t('Edit text', '编辑原文')}</span>
         </button>
         {tools.map(({ id, label, icon: Icon }) => (
           <button
@@ -606,17 +636,25 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
           </button>
         ))}
         <span className="pdf-divider" />
-        <button title="顺时针旋转" onClick={() => changePage('rotate')}>
+        <button title={t('Rotate clockwise', '顺时针旋转')} onClick={() => changePage('rotate')}>
           <RotateCw />
         </button>
-        <button title="前移一页" disabled={pageNo === 1} onClick={() => changePage('earlier')}>
+        <button
+          title={t('Move page earlier', '前移一页')}
+          disabled={pageNo === 1}
+          onClick={() => changePage('earlier')}
+        >
           <MoveLeft />
         </button>
-        <button title="后移一页" disabled={pageNo === sheets.length} onClick={() => changePage('later')}>
+        <button
+          title={t('Move page later', '后移一页')}
+          disabled={pageNo === sheets.length}
+          onClick={() => changePage('later')}
+        >
           <MoveRight />
         </button>
         <button
-          title="删除当前页"
+          title={t('Delete page', '删除当前页')}
           className="pdf-remove"
           disabled={sheets.length === 1}
           onClick={() => changePage('remove')}
@@ -625,24 +663,33 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
         </button>
         <span className="pdf-divider" />
         <button
-          title="撤销"
+          title={t('Undo', '撤销')}
           disabled={(!edits.length && !pendingChange) || !!draft}
           onClick={() => history(false)}
         >
           <Undo2 />
         </button>
-        <button title="重做" disabled={!redoStack.length || !!draft} onClick={() => history(true)}>
+        <button
+          title={t('Redo', '重做')}
+          disabled={!redoStack.length || !!draft}
+          onClick={() => history(true)}
+        >
           <Redo2 />
         </button>
-        <button className="pdf-export" title="导出 PDF 副本" disabled={saving} onClick={save}>
+        <button
+          className="pdf-export"
+          title={t('Export copy', '导出 PDF 副本')}
+          disabled={saving}
+          onClick={save}
+        >
           <Download />
-          <span>{saving ? '导出中…' : '导出副本'}</span>
+          <span>{saving ? t('Exporting…', '导出中…') : t('Export copy', '导出副本')}</span>
         </button>
       </div>
       {error && (
         <div className="pdf-error" role="alert">
           {error}
-          <button title="关闭提示" onClick={() => setError('')}>
+          <button title={t('Dismiss', '关闭提示')} onClick={() => setError('')}>
             <X />
           </button>
         </div>
@@ -664,7 +711,12 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
             onPointerCancel={cancelDrag}
             onLostPointerCapture={cancelDrag}
           >
-            <div className="pdf-canvas" key={rotation} ref={canvasHost} aria-label={`第 ${pageNo} 页`} />
+            <div
+              className="pdf-canvas"
+              key={rotation}
+              ref={canvasHost}
+              aria-label={t(`Page ${pageNo}`, `第 ${pageNo} 页`)}
+            />
             <PdfTextLayer
               key={source}
               view={view}
@@ -685,7 +737,7 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
                 className={m.image ? 'pdf-stamp' : 'pdf-highlight'}
                 style={markStyle(m, view, scale)}
               >
-                {m.image && <img alt="文字批注" src={m.image} />}
+                {m.image && <img alt={t('Text annotation', '文字批注')} src={m.image} />}
               </div>
             ))}
             {draft && (
@@ -696,7 +748,7 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
             )}
           </div>
         ) : (
-          !renderError && <div className="pdf-message">正在加载…</div>
+          !renderError && <div className="pdf-message">{t('Loading…', '正在加载…')}</div>
         )}
       </div>
       {draft ? (
@@ -709,8 +761,8 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
         >
           <input
             autoFocus
-            aria-label="文字批注"
-            placeholder="输入批注，按回车添加"
+            aria-label={t('Text annotation', '文字批注')}
+            placeholder={t('Type a note and press Enter', '输入批注，按回车添加')}
             maxLength={150}
             value={draft.text}
             onChange={(e) => setDraft({ ...draft, text: e.target.value })}
@@ -718,10 +770,10 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
               if (e.key === 'Escape' && !e.nativeEvent.isComposing) setDraft(undefined)
             }}
           />
-          <button title="添加批注" type="submit" disabled={!draft.text.trim()}>
+          <button title={t('Add annotation', '添加批注')} type="submit" disabled={!draft.text.trim()}>
             <Check />
           </button>
-          <button title="取消" type="button" onClick={() => setDraft(undefined)}>
+          <button title={t('Cancel', '取消')} type="button" onClick={() => setDraft(undefined)}>
             <X />
           </button>
         </form>
@@ -730,11 +782,14 @@ const PdfPages = forwardRef<PdfHandle, Props & { pdf: PDFDocumentProxy }>(functi
           <div className="pdf-hint">
             {tool === 'edit'
               ? replacement
-                ? '回车确认 · Esc 取消 · 长文字自动缩小'
+                ? t(
+                    'Enter to apply · Esc to cancel · Long text shrinks to fit',
+                    '回车确认 · Esc 取消 · 长文字自动缩小',
+                  )
                 : hint
               : tool === 'text'
-                ? '单击页面添加文字批注'
-                : '拖动鼠标高亮选区'}
+                ? t('Click the page to add a note.', '单击页面添加文字批注')
+                : t('Drag to highlight an area.', '拖动鼠标高亮选区')}
           </div>
         )
       )}

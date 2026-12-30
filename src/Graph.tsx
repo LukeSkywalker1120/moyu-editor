@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force'
 import { Maximize, Minus, Network, Plus } from 'lucide-react'
@@ -21,8 +22,8 @@ type Link = { source: Point; target: Point }
 const kinds: Record<string, [string, string]> = {
   markdown: ['#6355d9', 'Markdown'],
   pdf: ['#df786a', 'PDF'],
-  image: ['#359c8b', '图片'],
-  text: ['#6587b8', '文本'],
+  image: ['#359c8b', t('Image', '图片')],
+  text: ['#6587b8', t('Text', '文本')],
 }
 
 function layout(nodes: FileNode[], edges: Props['edges'], linkedOnly: boolean) {
@@ -206,7 +207,14 @@ export default function Graph({ nodes, edges, activePath, onOpen }: Props) {
     function select(p?: Point) {
       focus = p
       canvas.style.cursor = p ? 'pointer' : 'grab'
-      setDetail(p ? p.path + ' · ' + p.neighbors.size + ' 个关联文件' : '')
+      setDetail(
+        p
+          ? p.path +
+              ' · ' +
+              p.neighbors.size +
+              t(p.neighbors.size === 1 ? ' linked file' : ' linked files', ' 个关联文件')
+          : '',
+      )
       draw()
     }
     function hit(e: PointerEvent) {
@@ -325,35 +333,46 @@ export default function Graph({ nodes, edges, activePath, onOpen }: Props) {
   }, [points, links, activePath])
 
   return (
-    <section className="moyu-graph" aria-label="关系图谱">
+    <section className="moyu-graph" aria-label={t('Graph view', '关系图谱')}>
       <header>
         <Network size={16} />
-        <strong>关系图谱</strong>
+        <strong>{t('Graph view', '关系图谱')}</strong>
         <span>
-          {points.length} 个文件 · {links.length} 条连接
+          {points.length}
+          {t(points.length === 1 ? ' file' : ' files', ' 个文件')} · {links.length}
+          {t(links.length === 1 ? ' link' : ' links', ' 条连接')}
         </span>
         <label>
           <input type="checkbox" checked={linkedOnly} onChange={(e) => setLinkedOnly(e.target.checked)} />
-          仅显示关联文件
+          {t('Linked files only', '仅显示关联文件')}
         </label>
       </header>
       <div className="graph-stage">
-        <canvas ref={canvasRef} tabIndex={0} aria-label="文件关系图。按方向键选择文件，按回车键打开。" />
+        <canvas
+          ref={canvasRef}
+          tabIndex={0}
+          aria-label={t(
+            'File graph. Use the arrow keys to select a file and Enter to open it.',
+            '文件关系图。按方向键选择文件，按回车键打开。',
+          )}
+        />
         {!points.length && (
           <div className="graph-empty">
-            {linkedOnly ? '在笔记中输入 [[文件名]] 建立连接' : '打开文件夹，查看文件之间的连接'}
+            {linkedOnly
+              ? t('Type [[file name]] in a note to create a link.', '在笔记中输入 [[文件名]] 建立连接')
+              : t('Open a folder to see how your files are linked.', '打开文件夹，查看文件之间的连接')}
           </div>
         )}
         {points.length > 0 && (
           <div className="graph-zoom">
-            <button title="缩小" onClick={() => controls.current?.zoom(0.8)}>
+            <button title={t('Zoom out', '缩小')} onClick={() => controls.current?.zoom(0.8)}>
               <Minus size={15} />
             </button>
             <span>{percent}%</span>
-            <button title="放大" onClick={() => controls.current?.zoom(1.25)}>
+            <button title={t('Zoom in', '放大')} onClick={() => controls.current?.zoom(1.25)}>
               <Plus size={15} />
             </button>
-            <button title="适应窗口" onClick={() => controls.current?.fit()}>
+            <button title={t('Fit to window', '适应窗口')} onClick={() => controls.current?.fit()}>
               <Maximize size={15} />
             </button>
           </div>

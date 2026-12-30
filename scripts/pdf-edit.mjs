@@ -64,8 +64,10 @@ try {
   }
 
   await page.goto(process.env.MOYU_URL || 'http://localhost:1420')
+  await page.getByTitle('Settings', { exact: true }).click()
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('zh-CN')
   await page.locator('.tab').getByText('路线手册.pdf').click()
-  const guide = await extract(await readFile('public/sample/guide.pdf'))
+  const guide = await extract(await readFile('public/sample/guide.zh-CN.pdf'))
   assert.ok(guide[0].includes('路线手册'))
   const { pages: changed, bytes } = await replace('路线', '路线手册', '高原漫游计划')
   assert.ok(changed[0].includes('沿着溪流和森林漫步'))

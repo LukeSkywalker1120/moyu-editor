@@ -383,7 +383,7 @@ kbd {
   padding: 0 12px 0 15px;
   min-width: 124px;
   flex-shrink: 0;
-  max-width: 205px;
+  max-width: 248px;
   font-size: 13px;
   letter-spacing: 0.01em;
 }
@@ -910,4 +910,19 @@ kbd {
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+
+.choices select {
+  margin-left: auto;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background-color: var(--surface);
+  font: inherit;
+  cursor: pointer;
+}
+.choices select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }

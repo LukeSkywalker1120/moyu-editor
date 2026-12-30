@@ -1,10 +1,11 @@
+import { t } from './i18n'
 import { init, type WrappedPdfiumModule as Engine } from '@embedpdf/pdfium'
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url'
 import type { PdfRun, PdfRequest, PdfResponse } from './pdfEngine'
 
 async function initialize() {
   const response = await fetch(wasmUrl)
-  if (!response.ok) throw new Error('无法读取本地 PDF 引擎。')
+  if (!response.ok) throw new Error(t('Could not load the local PDF engine.', '无法读取本地 PDF 引擎。'))
   const engine = await init({ wasmBinary: await response.arrayBuffer() })
   engine.PDFiumExt_Init()
   return engine
@@ -12,7 +13,7 @@ async function initialize() {
 
 function withMemory<T>(m: Engine, size: number, fn: (ptr: number) => T): T {
   const ptr = m.pdfium.wasmExports.malloc(size)
-  if (!ptr) throw new Error('内存不足，无法处理这份 PDF。')
+  if (!ptr) throw new Error(t('Not enough memory to process this PDF.', '内存不足，无法处理这份 PDF。'))
   try {
     return fn(ptr)
   } finally {
@@ -22,7 +23,7 @@ function withMemory<T>(m: Engine, size: number, fn: (ptr: number) => T): T {
 
 function withPage<T>(m: Engine, doc: number, pageNumber: number, fn: (page: number) => T): T {
   const page = m.FPDF_LoadPage(doc, pageNumber - 1)
-  if (!page) throw new Error('无法读取 PDF 页面。')
+  if (!page) throw new Error(t('Could not read this PDF page.', '无法读取 PDF 页面。'))
   try {
     return fn(page)
   } finally {
@@ -34,7 +35,7 @@ function withPage<T>(m: Engine, doc: number, pageNumber: number, fn: (page: numb
 // letter-spaced text. Keep only actual characters owned by each object.
 function characters(m: Engine, page: number) {
   const textPage = m.FPDFText_LoadPage(page)
-  if (!textPage) throw new Error('无法读取页面文字。')
+  if (!textPage) throw new Error(t('Could not read the text on this page.', '无法读取页面文字。'))
   const byObject = new Map<number, string>()
   try {
     const count = m.FPDFText_CountChars(textPage)
@@ -97,25 +98,33 @@ function read(m: Engine, page: number): PdfRun[] {
 function remove(m: Engine, page: number, ids: Set<number>) {
   // Later indexes shift when an object is removed. Process in reverse order.
   for (const id of [...ids].sort((a, b) => b - a)) {
-    if (!Number.isInteger(id) || id < 0) throw new Error('文字位置无效。')
+    if (!Number.isInteger(id) || id < 0) throw new Error(t('Invalid text position.', '文字位置无效。'))
     const obj = m.FPDFPage_GetObject(page, id)
     if (!obj || m.FPDFPageObj_GetType(obj) !== TEXT || !m.FPDFPage_RemoveObject(page, obj)) {
-      throw new Error('无法定位要替换的原文，请重新打开 PDF。')
+      throw new Error(
+        t(
+          'Could not locate the original text. Reopen the PDF and try again.',
+          '无法定位要替换的原文，请重新打开 PDF。',
+        ),
+      )
     }
     m.FPDFPageObj_Destroy(obj)
   }
-  if (!m.FPDFPage_GenerateContent(page)) throw new Error('无法重建修改后的页面。')
+  if (!m.FPDFPage_GenerateContent(page))
+    throw new Error(t('Could not rebuild the edited page.', '无法重建修改后的页面。'))
 }
 
 function save(m: Engine, doc: number) {
   const writer = m.PDFiumExt_OpenFileWriter()
-  if (!writer) throw new Error('无法创建 PDF 副本。')
+  if (!writer) throw new Error(t('Could not create a copy of the PDF.', '无法创建 PDF 副本。'))
   try {
-    if (!m.PDFiumExt_SaveAsCopy(doc, writer)) throw new Error('无法保存修改后的 PDF。')
+    if (!m.PDFiumExt_SaveAsCopy(doc, writer))
+      throw new Error(t('Could not save the edited PDF.', '无法保存修改后的 PDF。'))
     const size = m.PDFiumExt_GetFileWriterSize(writer)
-    if (size <= 0) throw new Error('PDF 副本为空。')
+    if (size <= 0) throw new Error(t('The PDF copy is empty.', 'PDF 副本为空。'))
     return withMemory(m, size, (p) => {
-      if (m.PDFiumExt_GetFileWriterData(writer, p, size) !== size) throw new Error('PDF 写入不完整。')
+      if (m.PDFiumExt_GetFileWriterData(writer, p, size) !== size)
+        throw new Error(t('Could not write the entire PDF.', 'PDF 写入不完整。'))
       return m.pdfium.HEAPU8.slice(p, p + size)
     })
   } finally {
@@ -128,7 +137,7 @@ function execute(m: Engine, request: PdfRequest) {
   return withMemory(m, bytes.length, (ptr) => {
     m.pdfium.HEAPU8.set(bytes, ptr)
     const doc = m.FPDF_LoadMemDocument(ptr, bytes.length, '')
-    if (!doc) throw new Error('无法载入这份 PDF。')
+    if (!doc) throw new Error(t('Could not load this PDF.', '无法载入这份 PDF。'))
     try {
       if ('pageNumber' in request) return withPage(m, doc, request.pageNumber, (page) => read(m, page))
       const pages = new Map<number, Set<number>>()
@@ -155,7 +164,7 @@ self.onmessage = async ({ data }: MessageEvent<PdfRequest>) => {
     })
   } catch (e) {
     self.postMessage({
-      error: e instanceof Error ? e.message : '无法处理 PDF 文字。',
+      error: e instanceof Error ? e.message : t('Could not process the PDF text.', '无法处理 PDF 文字。'),
     } satisfies PdfResponse)
   }
 }

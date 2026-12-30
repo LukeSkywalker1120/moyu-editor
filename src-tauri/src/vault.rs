@@ -1,4 +1,5 @@
 //! Filesystem boundary for a user-selected folder. The UI only sees relative paths.
+use crate::{is_chinese, t};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -69,7 +70,12 @@ fn byte_limit(kind: &str) -> u64 {
 fn size_check(size: u64, kind: &str) -> Result<()> {
     let limit = byte_limit(kind);
     if size > limit {
-        return Err(format!("文件超过 {} MiB 上限", limit / 1024 / 1024));
+        let mib = limit / 1024 / 1024;
+        return Err(if is_chinese() {
+            format!("文件超过 {mib} MiB 上限")
+        } else {
+            format!("File exceeds the {mib} MiB limit.")
+        });
     }
     Ok(())
 }
@@ -97,9 +103,17 @@ fn is_link(meta: &Metadata) -> bool {
 
 fn io_message(error: io::Error) -> String {
     match error.kind() {
-        io::ErrorKind::AlreadyExists => "已存在同名文件或文件夹".into(),
-        io::ErrorKind::NotFound => "找不到文件或文件夹".into(),
-        io::ErrorKind::PermissionDenied => "没有访问此文件或文件夹的权限".into(),
+        io::ErrorKind::AlreadyExists => t(
+            "A file or folder with that name already exists.",
+            "已存在同名文件或文件夹",
+        )
+        .into(),
+        io::ErrorKind::NotFound => t("File or folder not found.", "找不到文件或文件夹").into(),
+        io::ErrorKind::PermissionDenied => t(
+            "Permission denied for this file or folder.",
+            "没有访问此文件或文件夹的权限",
+        )
+        .into(),
         _ => error.to_string(),
     }
 }
@@ -110,15 +124,25 @@ fn revision(bytes: &[u8]) -> String {
 
 fn decode(bytes: Vec<u8>) -> Result<String> {
     if bytes.contains(&0) {
-        return Err("无法将二进制文件作为文本打开".into());
+        return Err(t(
+            "Cannot open a binary file as text.",
+            "无法将二进制文件作为文本打开",
+        )
+        .into());
     }
-    String::from_utf8(bytes).map_err(|_| "仅支持 UTF-8 编码的文本文件".into())
+    String::from_utf8(bytes).map_err(|_| {
+        t(
+            "Only UTF-8 text files are supported.",
+            "仅支持 UTF-8 编码的文本文件",
+        )
+        .into()
+    })
 }
 
 fn read_file(path: &Path, kind: &str) -> Result<Vec<u8>> {
     let meta = fs::symlink_metadata(path).map_err(io_message)?;
     if is_link(&meta) || !meta.is_file() {
-        return Err("请选择普通文件".into());
+        return Err(t("Select a regular file.", "请选择普通文件").into());
     }
     size_check(meta.len(), kind)?;
     let mut bytes = Vec::with_capacity(meta.len() as usize);
@@ -143,7 +167,7 @@ impl Vault {
     pub fn open(root: PathBuf) -> Result<Self> {
         let root = root.canonicalize().map_err(io_message)?;
         if !root.is_dir() {
-            return Err("请选择一个文件夹".into());
+            return Err(t("Select a folder.", "请选择一个文件夹").into());
         }
         fs::read_dir(&root).map_err(io_message)?;
         Ok(Self {
@@ -157,9 +181,13 @@ impl Vault {
     }
 
     fn writing(&self) -> Result<MutexGuard<'_, ()>> {
-        self.writes
-            .lock()
-            .map_err(|_| "文件库写入失败，请重新打开".into())
+        self.writes.lock().map_err(|_| {
+            t(
+                "Could not write to the vault. Reopen the vault and try again.",
+                "文件库写入失败，请重新打开",
+            )
+            .into()
+        })
     }
 
     fn check_root(&self) -> Result<()> {
@@ -169,7 +197,11 @@ impl Vault {
             || !meta.is_dir()
             || self.root.canonicalize().map_err(io_message)? != self.root
         {
-            return Err("文件库位置已变更，请重新打开".into());
+            return Err(t(
+                "The vault moved. Reopen it to continue.",
+                "文件库位置已变更，请重新打开",
+            )
+            .into());
         }
         Ok(())
     }
@@ -181,16 +213,26 @@ impl Vault {
         let mut parts = path.split('/').peekable();
         while let Some(name) = parts.next() {
             if !valid_name(name) {
-                return Err("路径无效或指向隐藏目录".into());
+                return Err(t("Invalid path or hidden folder.", "路径无效或指向隐藏目录").into());
             }
             full.push(name);
             let last = parts.peek().is_none();
             match fs::symlink_metadata(&full) {
                 Err(e) if last && new && e.kind() == io::ErrorKind::NotFound => return Ok(full),
                 Err(e) => return Err(io_message(e)),
-                Ok(_) if last && new => return Err("已存在同名文件或文件夹".into()),
-                Ok(meta) if is_link(&meta) => return Err("不支持符号链接".into()),
-                Ok(meta) if !last && !meta.is_dir() => return Err("父路径不是文件夹".into()),
+                Ok(_) if last && new => {
+                    return Err(t(
+                        "A file or folder with that name already exists.",
+                        "已存在同名文件或文件夹",
+                    )
+                    .into())
+                }
+                Ok(meta) if is_link(&meta) => {
+                    return Err(t("Symbolic links are not supported.", "不支持符号链接").into())
+                }
+                Ok(meta) if !last && !meta.is_dir() => {
+                    return Err(t("The parent path is not a folder.", "父路径不是文件夹").into())
+                }
                 Ok(_) => {}
             }
         }
@@ -243,12 +285,15 @@ impl Vault {
 
     pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>> {
         let full = self.resolve(path, false)?;
-        read_file(&full, kind(&full).ok_or("不支持此文件格式")?)
+        read_file(
+            &full,
+            kind(&full).ok_or(t("Unsupported file type.", "不支持此文件格式"))?,
+        )
     }
 
     pub fn read_text(&self, path: &str) -> Result<TextDoc> {
         if !kind(Path::new(path)).is_some_and(is_text) {
-            return Err("请选择文本文件".into());
+            return Err(t("Select a text file.", "请选择文本文件").into());
         }
         let text = decode(self.read_bytes(path)?)?;
         Ok(TextDoc {
@@ -260,14 +305,16 @@ impl Vault {
     pub fn save_text(&self, path: &str, text: &str, expected: &str) -> Result<String> {
         size_check(text.len() as u64, "text")?;
         if text.contains('\0') {
-            return Err("文本不能包含空字节".into());
+            return Err(t("Text cannot contain null bytes.", "文本不能包含空字节").into());
         }
         let _lock = self.writing()?;
         let full = self.resolve(path, false)?;
-        let kind = kind(&full).filter(|k| is_text(k)).ok_or("请选择文本文件")?;
+        let kind = kind(&full)
+            .filter(|k| is_text(k))
+            .ok_or(t("Select a text file.", "请选择文本文件"))?;
         let permissions = fs::metadata(&full).map_err(io_message)?.permissions();
         if permissions.readonly() {
-            return Err("文件为只读".into());
+            return Err(t("This file is read-only.", "文件为只读").into());
         }
 
         let temp = stage(&full, text.as_bytes())?;
@@ -276,7 +323,11 @@ impl Vault {
             .map_err(io_message)?;
         // Check the content as late as possible, even on filesystems with coarse mtimes.
         if revision(&read_file(&full, kind)?) != expected {
-            return Err("文件已在外部修改，请重新打开或另存为。".into());
+            return Err(t(
+                "This file changed elsewhere. Reopen it or save a copy.",
+                "文件已在外部修改，请重新打开或另存为。",
+            )
+            .into());
         }
         temp.persist(&full).map_err(|e| io_message(e.error))?;
         Ok(revision(text.as_bytes()))
@@ -285,10 +336,14 @@ impl Vault {
     pub fn create_file(&self, path: &str, bytes: &[u8]) -> Result<()> {
         let _lock = self.writing()?;
         let full = self.resolve(path, true)?;
-        let kind = kind(&full).ok_or("不支持此文件格式")?;
+        let kind = kind(&full).ok_or(t("Unsupported file type.", "不支持此文件格式"))?;
         size_check(bytes.len() as u64, kind)?;
         if is_text(kind) && (bytes.contains(&0) || std::str::from_utf8(bytes).is_err()) {
-            return Err("仅支持 UTF-8 编码的文本文件".into());
+            return Err(t(
+                "Only UTF-8 text files are supported.",
+                "仅支持 UTF-8 编码的文本文件",
+            )
+            .into());
         }
         stage(&full, bytes)?
             .persist_noclobber(full)
@@ -306,10 +361,14 @@ impl Vault {
         let from = self.resolve(path, false)?;
         let to = self.resolve(dest, true)?;
         if !from.is_dir() {
-            let old = kind(&from).ok_or("不支持此文件格式")?;
-            let new = kind(&to).ok_or("不支持此文件格式")?;
+            let old = kind(&from).ok_or(t("Unsupported file type.", "不支持此文件格式"))?;
+            let new = kind(&to).ok_or(t("Unsupported file type.", "不支持此文件格式"))?;
             if !from.is_file() || old != new && !(is_text(old) && is_text(new)) {
-                return Err("不能通过重命名转换文件格式".into());
+                return Err(t(
+                    "Renaming a file cannot change its format.",
+                    "不能通过重命名转换文件格式",
+                )
+                .into());
             }
         }
         #[cfg(any(target_os = "linux", target_os = "macos"))]

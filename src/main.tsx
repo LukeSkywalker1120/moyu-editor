@@ -36,7 +36,12 @@ import DocumentPane, { type Document } from './DocumentPane'
 import Graph from './Graph'
 import { Sidebar, Inspector, SearchBox, Glyph, displayName, graphTab, mod } from './Panels'
 import { TextBuffer } from './buffer'
+import { changeLanguage, language, t } from './i18n'
+import { version as appVersion } from '../package.json'
 import './style.css'
+
+document.documentElement.lang = language
+document.title = t('Moyu', '墨屿 Moyu')
 
 const native = isTauri()
 const toggle = (list: string[], value: string) =>
@@ -150,7 +155,9 @@ function App() {
     if (path !== graphTab) {
       const entry = info.entries.find((e) => e.path === path && e.kind !== 'folder')
       if (!entry && !library.has(path)) {
-        message('找不到文件，请刷新知识库')
+        message(
+          t('File not found. Refresh the vault to update the file list.', '找不到文件，请刷新知识库'),
+        )
         return
       }
       if (!library.has(path)) {
@@ -188,7 +195,12 @@ function App() {
       }
     }
     if (checkPdf && [...library.values()].some((d) => d.marked)) {
-      return confirmChange('PDF 有尚未导出的修改，确定放弃这些修改吗？')
+      return confirmChange(
+        t(
+          'A PDF has changes you have not exported. Discard these changes?',
+          'PDF 有尚未导出的修改，确定放弃这些修改吗？',
+        ),
+      )
     }
     return true
   }
@@ -198,7 +210,7 @@ function App() {
     setBusy(true)
     try {
       if (!(await flushAll())) return
-      const info = await call<Workspace | null>('workspace', { action })
+      const info = await call<Workspace | null>('workspace', { action, language })
       if (!info) return
       for (const doc of library.values()) doc.buffer?.cancel()
       library.clear()
@@ -215,7 +227,7 @@ function App() {
       const first = list.includes(saved.active)
         ? saved.active
         : list[0] || info.entries.find((e) => e.kind === 'markdown')?.path || [...valid][0]
-      setExpanded(start ? ['旅行手记', '灵感笔记', '附件'] : [])
+      setExpanded(start ? [parent(homeNote), t('Inspiration', '灵感笔记'), parent(sampleTabs[2])] : [])
       setFavorites(prefs<string[]>('favorites:' + info.root, []).filter((path) => valid.has(path)))
       setSelected(null)
       setTabs(list)
@@ -225,6 +237,42 @@ function App() {
       else setActive('')
     } catch (e) {
       message(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function switchLanguage(next: string) {
+    if (busy || next === language || (next !== 'en' && next !== 'zh-CN')) return
+    // A locale switch recreates the page. Never discard a pending PDF edit.
+    if ([...library.values()].some((doc) => doc.marked)) {
+      message(
+        t(
+          'Export or close edited PDFs before changing languages.',
+          '切换语言前，请先导出或关闭有修改的 PDF。',
+        ),
+      )
+      return
+    }
+    setBusy(true)
+    try {
+      if (
+        data.temporary &&
+        !(await confirmChange(
+          t(
+            'Switching languages reloads the browser demo. Discard this temporary copy?',
+            '切换语言将重新加载演示版，确定放弃当前临时副本吗？',
+          ),
+        ))
+      )
+        return
+      if (!(await flushAll(false))) {
+        setDialog(undefined)
+        return
+      }
+      changeLanguage(next)
+    } catch {
+      message(t('Could not save the language preference.', '无法保存语言设置。'))
     } finally {
       setBusy(false)
     }
@@ -242,12 +290,28 @@ function App() {
   async function removeTab(path: string) {
     const doc = library.get(path)
     if (doc?.buffer && !(await doc.buffer.flush())) {
-      if (!(await confirmChange('保存失败。确定要关闭文件并丢弃本地修改吗？'))) {
+      if (
+        !(await confirmChange(
+          t(
+            'Could not save this file. Close it and discard your changes?',
+            '保存失败。确定要关闭文件并丢弃本地修改吗？',
+          ),
+        ))
+      ) {
         visit(path)
         return
       }
     }
-    if (doc?.marked && !(await confirmChange('还有未导出的修改，确定要放弃并关闭这个 PDF 吗？'))) return
+    if (
+      doc?.marked &&
+      !(await confirmChange(
+        t(
+          'Close this PDF and discard unexported changes?',
+          '还有未导出的修改，确定要放弃并关闭这个 PDF 吗？',
+        ),
+      ))
+    )
+      return
     doc?.buffer?.cancel()
     if (doc?.kind === 'markdown') updateIndex()
     library.delete(path)
@@ -277,7 +341,7 @@ function App() {
       visit(dest, dest === active && jump ? headings.find((h) => h.text === jump)?.line : undefined)
     } else if (/^[^/:\\#|]+$/.test(target) && !target.includes('..')) {
       promptName('new', undefined, target)
-    } else message('未找到链接目标　' + target)
+    } else message(t('Link target not found — ', '未找到链接目标　') + target)
   }
 
   function promptName(type: string, path?: string, initial?: string) {
@@ -285,7 +349,11 @@ function App() {
     const name = path ? filename(path) : ''
     setValue(
       initial ??
-        (type === 'rename' ? name : type === 'copy' ? name.replace(/(\.[^.]+)$/, ' 副本$1') : ''),
+        (type === 'rename'
+          ? name
+          : type === 'copy'
+            ? name.replace(/(\.[^.]+)$/, t(' copy$1', ' 副本$1'))
+            : ''),
     )
     setDialog({ type, path })
   }
@@ -295,13 +363,18 @@ function App() {
     const { type, path } = dialog
     let name = value.trim()
     if (!name || /[/\\]/.test(name)) {
-      setError('请输入不含斜杠的名称')
+      setError(t('Enter a name without slashes.', '请输入不含斜杠的名称'))
       return
     }
     const dir = path ? parent(path) : (selected ?? parent(active))
     if (type === 'new' && !name.includes('.')) name += '.md'
     if ((type === 'new' || type === 'copy') && /\.(pdf|jpe?g|png|webp|gif)$/i.test(name)) {
-      setError('新建笔记请使用文本格式，PDF 和图片可通过导入打开')
+      setError(
+        t(
+          'Use a text format for new notes. To open a PDF or an image, import the file.',
+          '新建笔记请使用文本格式，PDF 和图片可通过导入打开',
+        ),
+      )
       return
     }
     const dest = dir ? dir + '/' + name : name
@@ -316,7 +389,7 @@ function App() {
         const change = (p: string) => (affected(p) ? dest + p.slice(path.length) : p)
         for (const d of library.values()) {
           if (!affected(d.path)) continue
-          if (d.marked) throw new Error('请先导出当前 PDF 的修改')
+          if (d.marked) throw new Error(t('Export your PDF changes first.', '请先导出当前 PDF 的修改'))
           if (d.buffer && !(await d.buffer.flush())) throw new Error(d.buffer.error)
         }
         await call('rename', { path, dest })
@@ -379,10 +452,18 @@ function App() {
         }
         case 'save':
           if (current?.pdf) await current.pdf.save()
-          else if (current?.buffer && (await current.buffer.flush())) message('已保存')
+          else if (current?.buffer && (await current.buffer.flush())) message(t('Saved', '已保存'))
           break
         case 'reload':
-          if (current?.buffer?.dirty && !(await confirmChange('重新载入会放弃未保存的修改，是否继续？')))
+          if (
+            current?.buffer?.dirty &&
+            !(await confirmChange(
+              t(
+                'Reload this file and discard unsaved changes?',
+                '重新载入会放弃未保存的修改，是否继续？',
+              ),
+            ))
+          )
             return
           if (!current) return
           setBusy(true)
@@ -401,7 +482,7 @@ function App() {
         case 'refresh':
           setDialog(undefined)
           await refreshFiles()
-          message('已刷新文件列表')
+          message(t('File list refreshed', '已刷新文件列表'))
           break
         case 'reveal':
           setDialog(undefined)
@@ -497,12 +578,12 @@ function App() {
   const close = () => setDialog(undefined)
   const textDialog = dialog && ['new', 'folder', 'rename', 'copy'].includes(dialog.type)
   const modalTitle: Record<string, string> = {
-    new: '新建笔记',
-    folder: '新建文件夹',
-    rename: '重命名',
-    copy: '另存为副本',
-    vault: '切换知识库',
-    settings: '设置',
+    new: t('New note', '新建笔记'),
+    folder: t('New folder', '新建文件夹'),
+    rename: t('Rename', '重命名'),
+    copy: t('Save a copy', '另存为副本'),
+    vault: t('Switch vault', '切换知识库'),
+    settings: t('Settings', '设置'),
   }
   return (
     <div className="app" style={{ '--note-size': size + 'px' } as React.CSSProperties}>
@@ -527,17 +608,26 @@ function App() {
         <main className="main">
           <div className="tabs-bar">
             {!left && !focus && (
-              <button className="icon" title="打开文件栏" onClick={() => setLeft(true)}>
+              <button
+                className="icon"
+                title={t('Show sidebar', '打开文件栏')}
+                onClick={() => setLeft(true)}
+              >
                 <PanelLeft size={17} />
               </button>
             )}
             <div className="arrows">
-              <button className="icon" disabled={cursor <= 0} title="后退" onClick={() => move(-1)}>
+              <button
+                className="icon"
+                disabled={cursor <= 0}
+                title={t('Back', '后退')}
+                onClick={() => move(-1)}
+              >
                 <ChevronLeft size={18} />
               </button>
               <button
                 className="icon"
-                title="前进"
+                title={t('Forward', '前进')}
                 disabled={cursor >= history.length - 1}
                 onClick={() => move(1)}
               >
@@ -551,7 +641,11 @@ function App() {
                     <Glyph path={path} />
                     <span className="ellipsis">{displayName(path)}</span>
                   </button>
-                  <button title="关闭标签" className="close-tab" onClick={() => closeTab(path)}>
+                  <button
+                    title={t('Close tab', '关闭标签')}
+                    className="close-tab"
+                    onClick={() => closeTab(path)}
+                  >
                     {library.get(path)?.buffer?.dirty || library.get(path)?.marked ? (
                       <i />
                     ) : (
@@ -563,7 +657,7 @@ function App() {
             </div>
             <button
               className="icon new-tab"
-              title={'新建笔记 ' + mod + ' N'}
+              title={t('New note ', '新建笔记 ') + mod + ' N'}
               onClick={() => action('new')}
             >
               <Plus size={17} />
@@ -571,7 +665,7 @@ function App() {
             <div className="tab-ops push">
               <button
                 className="icon"
-                title={focus ? '退出专注' : '专注模式'}
+                title={focus ? t('Exit focus mode', '退出专注') : t('Focus mode', '专注模式')}
                 onClick={() => setFocus(!focus)}
               >
                 {focus ? <Minimize size={17} /> : <Maximize size={16} />}
@@ -579,7 +673,7 @@ function App() {
               {current?.kind === 'markdown' && !focus && (
                 <button
                   className="icon"
-                  title={right ? '收起大纲' : '显示大纲'}
+                  title={right ? t('Hide outline', '收起大纲') : t('Show outline', '显示大纲')}
                   onClick={() => action('right')}
                 >
                   <PanelRight size={17} />
@@ -617,15 +711,17 @@ function App() {
               )}
               {!active && (
                 <div className="empty">
-                  <img src="/moyu.svg" width="52" alt="墨屿" />
-                  <h2>墨屿 Moyu</h2>
+                  <img src="/moyu.svg" width="52" alt={t('Moyu', '墨屿')} />
+                  <h2>{t('Moyu', '墨屿 Moyu')}</h2>
                   <button onClick={() => action('new')}>
                     <FilePlus2 size={17} />
-                    新建笔记<kbd>{mod} N</kbd>
+                    {t('New note', '新建笔记')}
+                    <kbd>{mod} N</kbd>
                   </button>
                   <button onClick={() => action('vault')}>
                     <FolderOpen size={17} />
-                    打开知识库<kbd>{mod} O</kbd>
+                    {t('Open vault', '打开知识库')}
+                    <kbd>{mod} O</kbd>
                   </button>
                 </div>
               )}
@@ -657,23 +753,27 @@ function App() {
                     {current.buffer.error ? (
                       <>
                         <CircleAlert size={14} />
-                        保存失败
+                        {t('Save failed', '保存失败')}
                       </>
                     ) : current.buffer.dirty ? (
-                      '保存中…'
+                      t('Saving…', '保存中…')
                     ) : (
                       <>
                         <Check size={14} />
-                        已保存
+                        {t('Saved', '已保存')}
                       </>
                     )}
                   </span>
-                  <span>{count} 字符</span>
+                  <span>
+                    {count} {t(count === 1 ? 'character' : 'characters', '字符')}
+                  </span>
                   <span className="position">
-                    第 {row} 行，第 {col} 列
+                    {t(`Ln ${row}, Col ${col}`, `第 ${row} 行，第 ${col} 列`)}
                   </span>
                   <span>UTF-8</span>
-                  <span className="language">{current.kind === 'markdown' ? 'Markdown' : '纯文本'}</span>
+                  <span className="language">
+                    {current.kind === 'markdown' ? 'Markdown' : t('Plain text', '纯文本')}
+                  </span>
                 </>
               )}
             </div>
@@ -698,14 +798,14 @@ function App() {
               <>
                 <div className="modal-title">
                   {modalTitle[dialog.type]}
-                  <button className="icon push" onClick={close}>
+                  <button className="icon push" aria-label={t('Close', '关闭')} onClick={close}>
                     <X size={17} />
                   </button>
                 </div>
                 {textDialog && (
                   <form onSubmit={submit}>
                     <label>
-                      位置　
+                      {t('Location  ', '位置　')}
                       {(dialog.path ? parent(dialog.path) : (selected ?? parent(active))) ||
                         filename(data.root)}
                     </label>
@@ -713,17 +813,21 @@ function App() {
                       required
                       autoFocus
                       value={value}
-                      placeholder={dialog.type === 'folder' ? '文件夹名称' : '输入文件名，默认使用 .md'}
+                      placeholder={
+                        dialog.type === 'folder'
+                          ? t('Folder name', '文件夹名称')
+                          : t('File name (defaults to .md)', '输入文件名，默认使用 .md')
+                      }
                       onFocus={(e) => e.target.select()}
                       onChange={(e) => setValue(e.target.value)}
                     />
                     {error && <p className="form-error">{error}</p>}
                     <div className="form-actions">
                       <button type="button" onClick={close}>
-                        取消
+                        {t('Cancel', '取消')}
                       </button>
                       <button className="primary" disabled={busy}>
-                        确定
+                        {t('OK', '确定')}
                       </button>
                     </div>
                   </form>
@@ -733,20 +837,20 @@ function App() {
                     <small>{data.root}</small>
                     <button onClick={() => switchLibrary('choose')}>
                       <FolderOpen size={17} />
-                      打开本地文件夹
+                      {t('Open local folder', '打开本地文件夹')}
                     </button>
                     <button onClick={() => switchLibrary('sample')}>
                       <img width={18} src="/moyu.svg" alt="" />
-                      打开示例知识库
+                      {t('Open sample vault', '打开示例知识库')}
                     </button>
                     <button onClick={() => action('refresh')}>
                       <RefreshCw size={16} />
-                      刷新文件列表
+                      {t('Refresh file list', '刷新文件列表')}
                     </button>
                     {native && (
                       <button onClick={() => action('reveal')}>
                         <HardDrive size={16} />
-                        在文件管理器中显示
+                        {t('Show in file manager', '在文件管理器中显示')}
                       </button>
                     )}
                   </div>
@@ -754,7 +858,22 @@ function App() {
                 {dialog.type === 'settings' && (
                   <div className="choices">
                     <label>
-                      正文字号{' '}
+                      {t('Language', '语言')}
+                      <select
+                        value={language}
+                        onChange={(e) => void switchLanguage(e.currentTarget.value)}
+                        disabled={busy}
+                      >
+                        <option value="en" lang="en">
+                          English
+                        </option>
+                        <option value="zh-CN" lang="zh-CN">
+                          简体中文
+                        </option>
+                      </select>
+                    </label>
+                    <label>
+                      {t('Text size', '正文字号')}{' '}
                       <input
                         type="range"
                         min="13"
@@ -765,19 +884,25 @@ function App() {
                       {size} px
                     </label>
                     <label>
-                      显示大纲与反向链接{' '}
+                      {t('Show outline and backlinks', '显示大纲与反向链接')}{' '}
                       <input type="checkbox" checked={right} onChange={() => setRight(!right)} />
                     </label>
                     <button onClick={() => action('vault')}>
                       <FolderOpen size={16} />
-                      管理知识库
+                      {t('Manage vaults', '管理知识库')}
                     </button>
                     <small>
-                      墨屿 Moyu　0.2.0　·　MIT
+                      {t('Moyu', '墨屿 Moyu')} {appVersion} · MIT
                       <br />
                       {native
-                        ? '文档保存在本机，文本自动保存。'
-                        : '浏览器演示版。示例库保存在此浏览器中。'}
+                        ? t(
+                            'Files stay on this device. Text saves automatically.',
+                            '文档保存在本机，文本自动保存。',
+                          )
+                        : t(
+                            'Browser demo. Your sample vault stays in this browser.',
+                            '浏览器演示版。示例库保存在此浏览器中。',
+                          )}
                     </small>
                   </div>
                 )}
@@ -792,10 +917,10 @@ function App() {
             <p>{warning.message}</p>
             <div className="form-actions">
               <button autoFocus onClick={() => warning.finish(false)}>
-                取消
+                {t('Cancel', '取消')}
               </button>
               <button className="primary" onClick={() => warning.finish(true)}>
-                放弃修改
+                {t('Discard changes', '放弃修改')}
               </button>
             </div>
           </div>

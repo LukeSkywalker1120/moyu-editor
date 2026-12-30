@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PageViewport } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { readRuns } from './pdfEngine'
@@ -98,7 +99,7 @@ function InlineText({ value, editing, props }: { value: Replacement; editing: bo
         <input
           value={text}
           ref={input}
-          aria-label="修改原文"
+          aria-label={t('Edit original text', '修改原文')}
           spellCheck={false}
           style={style}
           onChange={(e) => onDraft({ line, text: e.target.value })}
@@ -130,13 +131,20 @@ export default function PdfTextLayer(props: Props) {
     if (!enabled) return
     let active = true
     setLines([])
-    onHint('正在识别可编辑文字…')
+    onHint(t('Finding editable text…', '正在识别可编辑文字…'))
     readRuns(bytes, source)
       .then((runs) => {
         if (!active) return
         const items = groupLines(runs, rightEdge)
         setLines(items)
-        onHint(items.length ? '单击文字修改原文' : '本页没有可编辑的横排文字，扫描件需先做 OCR')
+        onHint(
+          items.length
+            ? t('Click text to edit it.', '单击文字修改原文')
+            : t(
+                'No editable horizontal text on this page. Scans need OCR first.',
+                '本页没有可编辑的横排文字，扫描件需先做 OCR',
+              ),
+        )
       })
       .catch((e) => {
         if (active) onHint(String(e instanceof Error ? e.message : e))
@@ -167,8 +175,8 @@ export default function PdfTextLayer(props: Props) {
             <div className="pdf-inline" key={id} style={place(line, view, scale)}>
               <button
                 className="pdf-text-target"
-                aria-label={text || '空行'}
-                title={text || '单击恢复文字'}
+                aria-label={text || t('Empty line', '空行')}
+                title={text || t('Click to restore text', '单击恢复文字')}
                 style={{
                   top: -line.size * 0.92 * factor,
                   height: line.size * 1.16 * factor,

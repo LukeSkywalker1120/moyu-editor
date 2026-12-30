@@ -1,3 +1,4 @@
+import { language, t } from './i18n'
 // All geometry is in the unrotated PDF user space. IDs refer to the original
 // page object list, never to PDF.js text spans (which merge and split runs).
 export type PdfRun = {
@@ -36,6 +37,7 @@ function run<T>(request: PdfRequest) {
         clearTimeout(idle)
         const worker = (engine ??= new Worker(new URL('./pdfEngine.worker.ts', import.meta.url), {
           type: 'module',
+          name: language,
         }))
         worker.onmessage = ({ data }: MessageEvent<PdfResponse>) => {
           if ('error' in data) {
@@ -48,7 +50,11 @@ function run<T>(request: PdfRequest) {
         }
         worker.onerror = worker.onmessageerror = () => {
           stop()
-          reject(new Error('无法启动 PDF 文字编辑器，请重试。'))
+          reject(
+            new Error(
+              t('Could not start the PDF text editor. Try again.', '无法启动 PDF 文字编辑器，请重试。'),
+            ),
+          )
         }
         // Clone, don't transfer: the original bytes still back preview and undo.
         worker.postMessage(request)

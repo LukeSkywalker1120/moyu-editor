@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 
 export type Entry = {
@@ -5,7 +6,7 @@ export type Entry = {
   kind: 'folder' | 'markdown' | 'pdf' | 'text' | 'image'
   size: number
 }
-export type Workspace = { root: string; entries: Entry[] }
+export type Workspace = { root: string; entries: Entry[]; temporary?: boolean }
 export type Hit = { path: string; line: number; snippet: string }
 export type TextDoc = { text: string; revision: string }
 export type Heading = { level: number; text: string; line: number }
@@ -19,8 +20,12 @@ export const filename = (path: string) => path.split(/[/\\]/).pop() || path
 export const title = (path: string) => filename(path).replace(/\.(md|markdown)$/i, '')
 export const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
 export const isText = (kind: string) => kind === 'markdown' || kind === 'text'
-export const homeNote = '旅行手记/川西徒步计划.md'
-export const sampleTabs = [homeNote, '旅行手记/徒步装备清单.md', '附件/路线手册.pdf']
+export const homeNote = t('Travel Journal/Western Sichuan Trek.md', '旅行手记/川西徒步计划.md')
+export const sampleTabs = [
+  homeNote,
+  t('Travel Journal/Packing List.md', '旅行手记/徒步装备清单.md'),
+  t('Attachments/Trail Guide.pdf', '附件/路线手册.pdf'),
+]
 
 export function relativePath(source: string, target: string) {
   const parts = target.startsWith('/') ? [] : source.split('/').slice(0, -1)
@@ -100,7 +105,7 @@ export function loadImage(img: HTMLImageElement, path: string) {
         if (!disposed) img.src = url = objectUrl(data, path)
       })
       .catch(() => {
-        img.alt = '无法打开图片　' + filename(path)
+        img.alt = t('Could not load image ', '无法打开图片　') + filename(path)
       })
   }
   return () => {

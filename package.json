@@ -1,6 +1,6 @@
 {
   "name": "moyu-editor",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,8 @@
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
     "format": "prettier --write \"src/*.{ts,tsx,css}\" \"scripts/*.mjs\" vite.config.ts",
-    "test:pdf": "node scripts/pdf-edit.mjs"
+    "test:pdf": "node scripts/pdf-edit.mjs",
+    "test:language": "node scripts/language.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

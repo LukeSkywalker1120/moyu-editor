@@ -1,21 +1,27 @@
-# 参与墨屿开发
+# Contributing to Moyu
 
-欢迎提交问题、文档修订和代码。报告问题时，请附上操作系统、墨屿版本、复现步骤、预期和实际结果。请用脱敏的最小示例替代私人笔记和 PDF。
+**English** · [简体中文](docs/zh-CN/CONTRIBUTING.md) · [Back to the README](README.md)
 
-## 本地运行
+We welcome bug reports, documentation improvements, and code contributions. When reporting a bug, include your operating system, Moyu version, steps to reproduce, expected behavior, and what happened. Use a small example with all personal information removed. Keep private notes and PDFs out of reports.
 
-安装 Node.js 24、Rust 稳定版和 [Tauri 2 的系统依赖](https://v2.tauri.app/start/prerequisites/)，在仓库根目录运行以下命令。
+## Run locally
+
+Install Node.js 24, stable Rust, and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/). From the repository root, run the following commands.
 
 ```sh
 npm ci
 npm run desktop
 ```
 
-桌面端直接读写本地文件。测试保存、重命名和导出时，请使用示例知识库或临时目录。
+The desktop app reads and writes files directly. Test saves, renames, and exports in the sample vault or a temporary directory.
 
-## 提交前检查
+## Work on translations
 
-每个拉取请求尽量聚焦一个改动，说明使用场景、验证方法和结果。修复缺陷时请补充回归测试，界面调整可附截图。
+Keep the English and Simplified Chinese documentation in sync. Link translated pages to their counterparts and use screenshots from the matching language. When changing interface text, supply both translations, including button titles, accessible names, and error messages. Try both languages under **Settings → Language**.
+
+## Before opening a pull request
+
+Keep each pull request focused on one change. Describe the use case, how you tested it, and the results. Include a regression test for a bug fix and screenshots for visual changes where helpful.
 
 ```sh
 npm test
@@ -23,4 +29,6 @@ npm run build
 cargo test --manifest-path src-tauri/Cargo.toml --locked
 ```
 
-项目采用 [MIT 许可证](LICENSE)。引入新依赖或素材时，请核对授权并更新[第三方声明](THIRD_PARTY_NOTICES.md)和相应的锁文件。
+For interface changes, run the [browser tests](README.md#development-and-testing) as well.
+
+Moyu uses the [MIT license](LICENSE). When adding a dependency or asset, check its license and update the [third-party notices](THIRD_PARTY_NOTICES.md) and relevant lockfiles.

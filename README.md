@@ -1,43 +1,18 @@
-# 墨屿 Moyu
+# Moyu
 
-一个用 Rust 和 Tauri 构建的本地桌面编辑器。打开一个文件夹，在 Markdown 笔记里链接资料，直接修改 PDF 原文或添加批注。文件保存在自己的电脑上。
+**English** · [简体中文](README.zh-CN.md)
 
-[快速运行](#快速运行) · [编辑 PDF](#编辑-pdf) · [参与开发](CONTRIBUTING.md) · [MIT 许可证](LICENSE)
+Moyu is a local-first Markdown and PDF editor built with Rust and Tauri. Open a folder, link notes to documents, and edit PDF text without leaving your workspace. Your files stay on your computer.
 
-![墨屿中的 Markdown 编辑器、文件树、大纲和局部关系图](docs/workspace.png)
+[Quick start](#quick-start) · [Edit a PDF](#edit-a-pdf) · [Keyboard shortcuts](#keyboard-shortcuts) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
-## 从一篇笔记开始
+![Moyu showing a Markdown travel journal, file tree, outline, and graph of linked notes](docs/workspace.png)
 
-首次启动会在应用数据目录中创建示例知识库。打开《川西徒步计划》，试试下面几个操作。
+## Quick start
 
-1. 点击一段文字，直接修改 Markdown。移开光标后，标题、清单、标签和图片会恢复排版。右上角的书本按钮切换阅读模式，更多菜单中可以切换源码模式。
-2. 输入 `[[`，选择一篇笔记或一份 PDF。也可以手写 `[[摄影笔记|拍照思路]]`。点链接跳转，或者在右侧查看哪些文档引用了当前笔记。
-3. 从左侧打开关系图谱。拖动节点调整位置，滚轮缩放，单击文件名打开文档。
-4. 点击左下角的知识库名称，选择「打开本地文件夹」。也可以用文件栏的导入按钮，将单个文件复制到当前目录。
+Moyu has been built and tested on Apple Silicon Macs. Other platforms have not been tested yet.
 
-桌面版直接编辑你选择的目录。文本停止输入约 650 毫秒后自动保存，写入前检查磁盘上的版本。遇到外部修改时，先用「另存副本」保留草稿，再重新载入原文件。关闭窗口前会检查未保存的改动。
-
-## 编辑 PDF
-
-1. 从文件树打开 PDF，例如示例库里的《路线手册.pdf》。点击工具栏的「编辑原文」，可修改的文字会标成淡紫色。
-2. 单击一行，直接输入新文字。输入时可以看到变化，按回车或点击其他位置确认，按 Esc 取消。清空一行并确认即可删除该行。
-3. 点击「导出副本」或按 ⌘ S（Windows / Linux 用 Ctrl S）保存新的 PDF。修改过的文字仍可搜索、复制和再次编辑。原件保持不变，请在关闭前导出需要保留的修改。
-
-![在 PDF 页面上直接修改中文标题](docs/pdf-text.png)
-
-适合修改横排中英文的标题、日期和短句。新文字使用内置的 Noto Sans SC 字体，字形可能与原文略有不同。内容超出可用宽度时会缩小字号，后面的段落不会自动重新排版。扫描图片、已转为轮廓的字、竖排文字和嵌套在表单对象中的文字暂不支持直接修改。当前版本不提供 OCR，也不支持加密 PDF。
-
-选择高亮工具并拖动鼠标，或选择文字批注工具，单击页面后输入文字并按回车。使用工具栏旋转、前移、后移或删除当前页。原文修改、批注和页面操作都能撤销、重做。
-
-![PDF 阅读与批注工具](docs/pdf.png)
-
-导出时批注会合并到页面。删除或重排页面会重建文档，书签和表单元数据可能无法保留。请勿将文字替换或删除用于敏感信息脱密。
-
-## 快速运行
-
-已在 Apple Silicon Mac 上构建和启动。其他平台尚未实测。
-
-准备 Node.js 24、Rust 1.90 或更高版本，以及目标平台的 [Tauri 2 系统依赖](https://v2.tauri.app/start/prerequisites/)。在 macOS 上需要 Xcode 命令行工具。
+Install Node.js 24, Rust 1.90 or later, and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. On macOS, install the Xcode Command Line Tools.
 
 ```sh
 git clone https://github.com/LukeSkywalker1120/moyu-editor.git
@@ -46,46 +21,78 @@ npm ci
 npm run desktop
 ```
 
-首次构建会下载依赖。日常打开和编辑本地文件无需登录或连接服务器。点击外部链接时，桌面版会调用系统浏览器。
+The first build downloads dependencies. You can then edit local documents offline without an account. External links open in your default browser.
 
-在 macOS 上打包应用，执行下面的命令。
+**Language.** The default is English. Open **Settings → Language** in the lower left to switch to Simplified Chinese. Moyu reloads and remembers your choice. Each language has its own sample vault. Switching languages leaves your own files and folder names unchanged.
+
+To build the macOS app, run these commands.
 
 ```sh
 npm run tauri -- build --bundles app
 open src-tauri/target/release/bundle/macos/Moyu.app
 ```
 
-只想试用界面时，用 `npm run dev` 启动浏览器演示版，在浏览器打开 `http://localhost:1420`。示例库使用 IndexedDB 保存，浏览器选择的本地文件夹只会载入临时副本。需要写回原文件时请使用桌面版。
+For a browser preview, run `npm run dev` and open [localhost:1420](http://localhost:1420). The sample vault uses IndexedDB. Folders opened in the browser are temporary copies. Use the desktop app to save changes to local files.
 
-## 快捷键
+## Explore the sample vault
 
-| macOS | Windows / Linux | 操作 |
+A vault is a folder of notes and attachments. On first launch, Moyu creates a sample vault in its app data directory. Start with **Western Sichuan Trek**.
+
+1. Click a line to edit its Markdown. Move the cursor away to see formatted headings, tasks, tags, and images. The book icon opens the reading view. Choose **More actions → Source mode** to see the entire file as Markdown.
+2. Type `[[` and pick a note or PDF. Use an alias like `[[Photography Notes|shot list]]` to change the link text. Follow a link or check the backlinks in the right sidebar.
+3. Open the graph from the left sidebar. Drag a node to reposition it, scroll to zoom, and click a file to open it.
+4. To use your own files, click the vault name in the lower left and choose **Open local folder**. **Import file** copies a single file into the selected folder.
+
+The desktop app saves text about 650 ms after you stop typing. It checks the version on disk before writing. If another app changed the file, save a copy of your draft before reloading. Moyu checks for unsaved changes when you close the window.
+
+## Edit a PDF
+
+1. Open **Trail Guide.pdf** from the file tree and select **Edit text**. A light purple underline marks the text you can edit.
+2. Click a line and type to preview your change in place. Press Enter or click elsewhere to apply it. Press Esc to cancel. Clear the line and confirm to delete it.
+3. Choose **Export copy** or press ⌘ S on macOS or Ctrl S on Windows and Linux. The exported text stays searchable, selectable, and editable. The original file stays intact. Export any changes you want to keep before closing.
+
+![Editing the title of the trail guide directly on the PDF page](docs/pdf-text.png)
+
+Text editing works best for horizontal English and Chinese titles, dates, and short sentences. Moyu embeds Noto Sans SC, so the typeface may differ from the original. Long lines shrink to fit the available width. Other paragraphs stay in place. Scans, outlined glyphs, vertical text, and text inside nested form objects cannot be edited directly. OCR and encrypted PDFs are currently unsupported.
+
+Drag with **Highlight** to mark a passage. Choose **Text annotation**, click the page, type, and press Enter to add a note. You can also rotate, reorder, and delete pages. Undo and redo work across text edits, annotations, and page operations.
+
+![Highlighting a passage and adding a note in the PDF editor](docs/pdf.png)
+
+Export flattens annotations onto the page. Deleting or reordering pages rebuilds the document and may discard bookmarks and form metadata. Do not use text edits or deletions to redact sensitive information.
+
+## Keyboard shortcuts
+
+| macOS | Windows / Linux | Action |
 | --- | --- | --- |
-| ⌘ N | Ctrl N | 新建笔记 |
-| ⌘ O | Ctrl O | 切换知识库 |
-| ⌘ K | Ctrl K | 搜索文件名和文本正文 |
-| ⌘ F | Ctrl F | 在当前编辑区查找 |
-| ⌘ S | Ctrl S | 保存文本或导出 PDF 副本 |
-| ⌘ B / ⌘ I | Ctrl B / Ctrl I | 加粗或斜体 |
-| ⌘ W | Ctrl W | 关闭当前标签 |
+| ⌘ , | Ctrl , | Open settings and change the language |
+| ⌘ N | Ctrl N | Create a note |
+| ⌘ O | Ctrl O | Switch vaults |
+| ⌘ K | Ctrl K | Search file names and text |
+| ⌘ F | Ctrl F | Find in the current text editor |
+| ⌘ S | Ctrl S | Save text or export a PDF copy |
+| ⌘ B / ⌘ I | Ctrl B / Ctrl I | Bold or italic |
+| ⌘ W | Ctrl W | Close the current tab |
 
-## 文件支持
+## File support
 
-| 格式 | 能力 |
+| Format | Features |
 | --- | --- |
-| Markdown（`.md`、`.markdown`） | 实时编辑、源码、阅读、表格、任务列表、本地图片、大纲、双向链接 |
-| PDF | 逐行修改原文、翻页、缩放、高亮、中文批注、旋转、调整页序、删除页面、导出副本 |
-| UTF-8 文本 | 编辑 TXT、JSON、TOML、YAML、CSV、Rust、JS、TS、Python、HTML、CSS 等 |
-| 图片 | 预览 PNG、JPEG、WebP 和 GIF |
+| Markdown (`.md`, `.markdown`) | Live preview, source and reading modes, tables, tasks, local images, outlines, and backlinks |
+| PDF | In-place line editing, page navigation, zoom, highlights, text annotations, rotation, reordering, deletion, and copy export |
+| UTF-8 text | Edit TXT, JSON, TOML, YAML, CSV, Rust, JavaScript, TypeScript, Python, HTML, CSS, and more |
+| Images | Preview PNG, JPEG, WebP, and GIF |
 
-单个文本文件上限为 8 MiB，PDF 和图片上限为 128 MiB。大型 Markdown 文件会自动使用源码编辑。搜索最多返回 200 行正文结果，不索引 PDF 内文。文件树跳过隐藏项、符号链接、`node_modules` 和 `target`。从外部增删文件后，可在知识库菜单中刷新文件列表。重命名文件后，其他笔记中的旧链接需要手动更新。
+Text files are limited to 8 MiB each. PDFs and images are limited to 128 MiB each. Large Markdown files open in source mode. Vault search returns up to 200 matching lines and excludes PDF contents.
 
-## 开发与验证
+The file tree skips hidden entries, symbolic links, `node_modules`, and `target`. Refresh the file list from the vault menu after adding or removing files outside Moyu. Update links manually after renaming a file.
 
-- [Rust 文件层](src-tauri/src/vault.rs) 管理路径、编码、大小限制、版本冲突和原子写入。
-- [Tauri 命令](src-tauri/src/main.rs) 负责目录选择、示例库、搜索、双链索引和文件导入导出。
-- [React 与 TypeScript 界面](src/main.tsx) 使用 CodeMirror 6 编辑文本、Markdown-it 渲染阅读视图、D3 Force 绘制关系图。
-- [PDF 编辑器](src/PdfEditor.tsx) 使用 PDF.js 渲染页面。[本地 PDFium 线程](src/pdfEngine.worker.ts) 识别并移除选中的文字对象，[文字写入模块](src/pdfText.ts) 使用 pdf-lib 和 fontkit 嵌入新文字，预览和导出使用相同的处理流程。
+## Development and testing
+
+- The [Rust file layer](src-tauri/src/vault.rs) handles paths, encoding, size limits, revision conflicts, and atomic writes.
+- [Tauri commands](src-tauri/src/main.rs) handle folder selection, sample vaults, search, link indexing, imports, and exports.
+- The [React and TypeScript interface](src/main.tsx) uses CodeMirror 6 for editing, markdown-it for reading, and D3 Force for the graph.
+- The [PDF editor](src/PdfEditor.tsx) renders pages with PDF.js. A [local PDFium worker](src/pdfEngine.worker.ts) finds and removes the selected text objects. The [text writer](src/pdfText.ts) uses pdf-lib and fontkit to embed replacement text for both preview and export.
 
 ```sh
 npm test
@@ -93,9 +100,10 @@ npm run build
 cargo test --manifest-path src-tauri/Cargo.toml --locked
 ```
 
-安装 Google Chrome 后，在 `npm run dev` 运行时另开终端执行以下测试。测试使用临时浏览器会话。
+With Google Chrome installed and `npm run dev` running, use a separate terminal to run the browser tests. Each test uses an isolated session.
 
-- `npm run smoke` 覆盖写作、保存、跳转、搜索、PDF 导出及窄屏操作。
-- `npm run test:pdf` 修改中英文原文并重新打开导出的 PDF，检查文字提取、中文显示、再次编辑、撤销和重做，以及无文字页面的提示。
+- `npm run smoke` covers writing, saving, navigation, search, PDF export, and narrow screens.
+- `npm run test:pdf` edits Chinese and English PDF text and reopens the export to check text extraction, glyph rendering, undo, redo, and re-editing.
+- `npm run test:language` checks language switching, separate sample vaults, and persistence across reloads.
 
-墨屿是独立的开源项目。欢迎阅读[贡献指南](CONTRIBUTING.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。
+Moyu is an independent open-source project. See the [contribution guide](CONTRIBUTING.md) and [third-party notices](THIRD_PARTY_NOTICES.md).

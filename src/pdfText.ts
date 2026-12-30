@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { PdfRun } from './pdfEngine'
 import { removeRuns } from './pdfEngine'
 const regular = '/fonts/NotoSansSC_400Regular.ttf'
@@ -89,7 +90,7 @@ export function fontBytes(bold: boolean) {
   if (!data) {
     data = fetch(bold ? boldFace : regular)
       .then((r) => {
-        if (!r.ok) throw new Error('无法加载内置字体。')
+        if (!r.ok) throw new Error(t('Could not load the bundled font.', '无法加载内置字体。'))
         return r.arrayBuffer()
       })
       .catch((e) => {
@@ -141,7 +142,13 @@ export async function replaceText(bytes: Uint8Array, pages: TextPage[]) {
       }
       const { font, coverage } = entry
       const missing = [...text].find((char) => !coverage.has(char.codePointAt(0)!))
-      if (missing) throw new Error('内置字体无法显示「' + missing + '」，请更换这个字符。')
+      if (missing)
+        throw new Error(
+          t(
+            `The bundled font cannot display “${missing}”. Use a different character.`,
+            `内置字体无法显示「${missing}」，请更换这个字符。`,
+          ),
+        )
       const size = fitSize(line, font.widthOfTextAtSize(text, line.size))
       const [r, g, b] = line.color
       page.drawText(text, { font, size, x: line.x, y: line.y, color: rgb(r / 255, g / 255, b / 255) })

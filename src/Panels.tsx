@@ -1,3 +1,4 @@
+import { language, t } from './i18n'
 import { useEffect, useState } from 'react'
 import {
   Boxes,
@@ -26,7 +27,8 @@ import {
 import { call, filename, parent, title, type Entry, type Heading, type Hit, type Workspace } from './lib'
 
 export const graphTab = ':graph'
-export const displayName = (path: string) => (path === graphTab ? '关系图谱' : title(path))
+export const displayName = (path: string) =>
+  path === graphTab ? t('Graph view', '关系图谱') : title(path)
 export const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
 export function Glyph({ path }: { path: string }) {
   if (path === graphTab) return <Network size={16} />
@@ -56,7 +58,18 @@ export function Sidebar(p: SideProps) {
     if (!folders.has(dir)) folders.set(dir, [])
     folders.get(dir)!.push(entry)
   }
-  const priority = ['旅行手记', '灵感笔记', '日常记录', '阅读摘录', '附件']
+  const priority = [
+    'Travel Journal',
+    'Inspiration',
+    'Journal',
+    'Reading Notes',
+    'Attachments',
+    '旅行手记',
+    '灵感笔记',
+    '日常记录',
+    '阅读摘录',
+    '附件',
+  ]
   function tree(dir: string, level = 0): React.ReactNode {
     const entries = folders.get(dir) || []
     entries.sort((a, b) => {
@@ -65,7 +78,7 @@ export function Sidebar(p: SideProps) {
       const x = priority.indexOf(a.path),
         y = priority.indexOf(b.path)
       if (x >= 0 || y >= 0) return (x < 0 ? Infinity : x) - (y < 0 ? Infinity : y)
-      return a.path.localeCompare(b.path, 'zh-CN', { numeric: true })
+      return a.path.localeCompare(b.path, language, { numeric: true })
     })
     return entries.map(({ path, kind }) => {
       const folder = kind === 'folder',
@@ -114,20 +127,26 @@ export function Sidebar(p: SideProps) {
     <aside className="sidebar">
       <div className="brand">
         <img src="/moyu.svg" alt="" />
-        <b>墨屿</b>
-        <span>Moyu</span>
-        <button className="icon push" title="收起文件栏" onClick={() => p.action('left')}>
+        <b>{t('Moyu', '墨屿')}</b>
+        {language === 'zh-CN' && <span>Moyu</span>}
+        <button
+          className="icon push"
+          title={t('Hide sidebar', '收起文件栏')}
+          onClick={() => p.action('left')}
+        >
           <PanelLeft size={17} />
         </button>
       </div>
       <button className="open-search" onClick={() => p.action('search')}>
         <Search size={16} />
-        搜索<kbd>{mod} K</kbd>
+        {t('Search', '搜索')}
+        <kbd>{mod} K</kbd>
       </button>
       <div className="shortcuts">
         <button className="nav-item" onClick={() => setStarred(!starred)}>
           <Star size={17} />
-          收藏夹{starred ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          {t('Favorites', '收藏夹')}
+          {starred ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </button>
         {starred && (
           <div className="fav-list">
@@ -139,7 +158,7 @@ export function Sidebar(p: SideProps) {
                 </button>
               ))
             ) : (
-              <small>点星标收藏常用文件</small>
+              <small>{t('Star a file to add it here.', '点星标收藏常用文件')}</small>
             )}
           </div>
         )}
@@ -148,20 +167,20 @@ export function Sidebar(p: SideProps) {
           onClick={() => p.open(graphTab)}
         >
           <Network size={17} />
-          关系图谱
+          {t('Graph view', '关系图谱')}
         </button>
       </div>
       <div className="file-label">
-        <button title="选择根目录" onClick={() => p.select('')}>
-          文件
+        <button title={t('Select root folder', '选择根目录')} onClick={() => p.select('')}>
+          {t('Files', '文件')}
         </button>
-        <button className="icon push" title="新建笔记" onClick={() => p.action('new')}>
+        <button className="icon push" title={t('New note', '新建笔记')} onClick={() => p.action('new')}>
           <FilePlus2 size={16} />
         </button>
-        <button className="icon" title="新建文件夹" onClick={() => p.action('folder')}>
+        <button className="icon" title={t('New folder', '新建文件夹')} onClick={() => p.action('folder')}>
           <FolderPlus size={16} />
         </button>
-        <button className="icon" title="导入文件" onClick={() => p.action('import')}>
+        <button className="icon" title={t('Import file', '导入文件')} onClick={() => p.action('import')}>
           <Upload size={15} />
         </button>
       </div>
@@ -169,7 +188,7 @@ export function Sidebar(p: SideProps) {
         {tree('')}
         {!p.data.entries.length && (
           <button className="nav-item" onClick={() => p.action('new')}>
-            新建第一篇笔记
+            {t('Create your first note', '新建第一篇笔记')}
           </button>
         )}
       </div>
@@ -179,7 +198,7 @@ export function Sidebar(p: SideProps) {
           <span className="ellipsis">{filename(p.data.root)}</span>
           <ChevronsUpDown size={13} />
         </button>
-        <button className="icon push" title="设置" onClick={() => p.action('settings')}>
+        <button className="icon push" title={t('Settings', '设置')} onClick={() => p.action('settings')}>
           <Settings2 size={17} />
         </button>
       </div>
@@ -216,7 +235,7 @@ function MiniGraph({ path, edges, open }: { path: string; edges: Edge[]; open: (
       })),
   )
   return (
-    <svg viewBox="0 0 212 162" className="mini-graph" aria-label="局部关系图">
+    <svg viewBox="0 0 212 162" className="mini-graph" aria-label={t('Local graph', '局部关系图')}>
       {points.map((p) => (
         <line key={p.key} x1={106} y1={80} x2={p.x} y2={p.y} />
       ))}
@@ -276,7 +295,11 @@ export function Inspector(p: InfoProps) {
           {!expand && (closed.includes(label) ? <ChevronRight size={14} /> : <ChevronDown size={14} />)}
         </button>
         {expand && (
-          <button className="icon" title="展开关系图谱" onClick={() => p.open(graphTab)}>
+          <button
+            className="icon"
+            title={t('Open graph view', '展开关系图谱')}
+            onClick={() => p.open(graphTab)}
+          >
             <Maximize2 size={14} />
           </button>
         )}
@@ -287,7 +310,7 @@ export function Inspector(p: InfoProps) {
   return (
     <aside className="inspector">
       {section(
-        '大纲',
+        t('Outline', '大纲'),
         <ListTree size={16} />,
         <div className="toc">
           {p.outline.map((h) => (
@@ -300,22 +323,24 @@ export function Inspector(p: InfoProps) {
               {h.text}
             </button>
           ))}
-          {!p.outline.length && <small>添加标题后会显示在这里</small>}
+          {!p.outline.length && (
+            <small>{t('Headings will appear here.', '添加标题后会显示在这里')}</small>
+          )}
         </div>,
       )}
       {section(
-        '局部关系图',
+        t('Local graph', '局部关系图'),
         <Network size={16} />,
         p.edges.some((e) => e.source === p.active || e.target === p.active) ? (
           <MiniGraph path={p.active} edges={p.edges} open={p.open} />
         ) : (
-          <small>用 [[笔记名]] 连接其他笔记</small>
+          <small>{t('Link a note with [[note name]].', '用 [[笔记名]] 连接其他笔记')}</small>
         ),
         undefined,
         true,
       )}
       {section(
-        '反向链接',
+        t('Backlinks', '反向链接'),
         <Link2 size={16} />,
         <div className="backlinks">
           {links.map((path) => (
@@ -324,7 +349,7 @@ export function Inspector(p: InfoProps) {
               <span className="ellipsis">{title(path)}</span>
             </button>
           ))}
-          {!links.length && <small>还没有笔记链接到这里</small>}
+          {!links.length && <small>{t('No notes link here yet.', '还没有笔记链接到这里')}</small>}
         </div>,
         links.length,
       )}
@@ -381,7 +406,7 @@ export function SearchBox({
       <header>
         <Search size={19} />
         <input
-          placeholder="搜索文件名或正文…"
+          placeholder={t('Search file names and contents…', '搜索文件名或正文…')}
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -399,12 +424,12 @@ export function SearchBox({
             }
           }}
         />
-        <button className="icon" onClick={close}>
+        <button className="icon" title={t('Close search', '关闭搜索')} onClick={close}>
           <X size={17} />
         </button>
       </header>
       <div>
-        {!results.length && <p>{error || '没有匹配的文件或正文'}</p>}
+        {!results.length && <p>{error || t('No results found.', '没有匹配的文件或正文')}</p>}
         {results.map((r, i) => (
           <button
             key={i}
@@ -416,7 +441,7 @@ export function SearchBox({
             <Glyph path={r.path} />
             <span className="ellipsis">
               {displayName(r.path)}
-              {r.line ? '  ·  第 ' + r.line + ' 行' : ''}
+              {r.line ? t(`  ·  Line ${r.line}`, `  ·  第 ${r.line} 行`) : ''}
               {r.snippet && <small className="ellipsis">{r.snippet}</small>}
             </span>
             {i === index && <Check className="push" size={15} />}

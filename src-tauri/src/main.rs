@@ -9,14 +9,42 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 use tauri::{ipc::Response, Manager, State};
 use vault::{Entry, Hit, Result, TextDoc, Vault};
 
-const NOTES: &str = include_str!("../../public/sample/notes.json");
-const GUIDE: &[u8] = include_bytes!("../../public/sample/guide.pdf");
 const LAKE: &[u8] = include_bytes!("../../public/sample/lake.png");
+
+// The single application window and its native menu use the same language.
+static CHINESE: AtomicBool = AtomicBool::new(false);
+
+fn is_chinese() -> bool {
+    CHINESE.load(Ordering::Relaxed)
+}
+
+fn t(en: &'static str, zh: &'static str) -> &'static str {
+    if is_chinese() {
+        zh
+    } else {
+        en
+    }
+}
+
+fn set_language(app: &tauri::AppHandle, language: &str) -> tauri::Result<()> {
+    let zh = language == "zh-CN";
+    if CHINESE.swap(zh, Ordering::Relaxed) != zh {
+        if let Some(window) = app.get_webview_window("main") {
+            window.set_title(t("Moyu", "墨屿 Moyu"))?;
+        }
+        #[cfg(target_os = "macos")]
+        app.set_menu(menu::build(app)?)?;
+    }
+    Ok(())
+}
 
 #[derive(Default)]
 struct Library(Mutex<Option<Arc<Vault>>>);
@@ -25,15 +53,17 @@ impl Library {
     fn current(&self) -> Result<Arc<Vault>> {
         self.0
             .lock()
-            .map_err(|_| "无法访问知识库")?
+            .map_err(|_| t("Cannot access the vault.", "无法访问知识库"))?
             .clone()
-            .ok_or_else(|| "请先打开知识库".into())
+            .ok_or_else(|| t("Open a vault first.", "请先打开知识库").into())
     }
-    fn switch(&self, app: &tauri::AppHandle, vault: Vault) -> Result<Workspace> {
-        let data = describe(&vault)?;
-        let dir = app.path().app_data_dir().map_err(msg)?;
-        fs::create_dir_all(&dir).map_err(msg)?;
-        let mut slot = self.0.lock().map_err(|_| "无法切换知识库")?;
+    fn switch(&self, dir: &Path, vault: Vault) -> Result<Workspace> {
+        let data = describe(&vault, dir)?;
+        fs::create_dir_all(dir).map_err(msg)?;
+        let mut slot = self
+            .0
+            .lock()
+            .map_err(|_| t("Could not switch vaults.", "无法切换知识库"))?;
         fs::write(
             dir.join("last.json"),
             serde_json::to_vec(vault.root()).map_err(msg)?,
@@ -52,32 +82,80 @@ fn msg(error: impl std::fmt::Display) -> String {
 struct Workspace {
     root: String,
     entries: Vec<Entry>,
+    sample: bool,
 }
 
-fn describe(vault: &Vault) -> Result<Workspace> {
+fn describe(vault: &Vault, dir: &Path) -> Result<Workspace> {
     Ok(Workspace {
         root: vault.root().to_string_lossy().to_string(),
         entries: vault.list()?,
+        sample: is_sample(dir, vault.root()),
     })
 }
 
+struct Sample {
+    name: &'static str,
+    notes: &'static str,
+    attachments: &'static str,
+    lake: &'static str,
+    pdf: &'static str,
+    guide: &'static [u8],
+}
+
+const EN: Sample = Sample {
+    name: "My Vault",
+    notes: include_str!("../../public/sample/notes.json"),
+    attachments: "Attachments",
+    lake: "Alpine Sunset.png",
+    pdf: "Trail Guide.pdf",
+    guide: include_bytes!("../../public/sample/guide.pdf"),
+};
+
+const ZH: Sample = Sample {
+    name: "我的知识库",
+    notes: include_str!("../../public/sample/notes.zh-CN.json"),
+    attachments: "附件",
+    lake: "雪山日落.png",
+    pdf: "路线手册.pdf",
+    guide: include_bytes!("../../public/sample/guide.zh-CN.pdf"),
+};
+
+// Vault roots in last.json are canonical. A user folder with the same name
+// anywhere else must keep opening exactly as it did before a language change.
+fn is_sample(dir: &Path, root: &Path) -> bool {
+    dir.canonicalize()
+        .is_ok_and(|base| root == base.join(EN.name) || root == base.join(ZH.name))
+}
+
+fn restore(dir: &Path, example: &Sample) -> Result<Vault> {
+    let last = fs::read(dir.join("last.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<PathBuf>(&b).ok())
+        .filter(|p| p.is_dir() && !is_sample(dir, p));
+    match last {
+        Some(path) => Vault::open(path),
+        None => sample(dir, example),
+    }
+}
+
 // Populate the built-in example only on first creation, never merge it into a user's folder.
-fn sample(dir: &Path) -> Result<Vault> {
-    let root = dir.join("我的知识库");
+fn sample(dir: &Path, example: &Sample) -> Result<Vault> {
+    let root = dir.join(example.name);
     if root.exists() {
         return Vault::open(root);
     }
     fs::create_dir_all(dir).map_err(msg)?;
     let temp = tempfile::tempdir_in(dir).map_err(msg)?;
-    let notes: BTreeMap<String, String> = serde_json::from_str(NOTES).map_err(msg)?;
+    let notes: BTreeMap<String, String> = serde_json::from_str(example.notes).map_err(msg)?;
     for (path, text) in notes {
         let file = temp.path().join(path);
         fs::create_dir_all(file.parent().unwrap()).map_err(msg)?;
         fs::write(file, text).map_err(msg)?;
     }
-    fs::create_dir(temp.path().join("附件")).map_err(msg)?;
-    fs::write(temp.path().join("附件/雪山日落.png"), LAKE).map_err(msg)?;
-    fs::write(temp.path().join("附件/路线手册.pdf"), GUIDE).map_err(msg)?;
+    let attachments = temp.path().join(example.attachments);
+    fs::create_dir(&attachments).map_err(msg)?;
+    fs::write(attachments.join(example.lake), LAKE).map_err(msg)?;
+    fs::write(attachments.join(example.pdf), example.guide).map_err(msg)?;
     fs::rename(temp.path(), &root).map_err(msg)?;
     Vault::open(root)
 }
@@ -87,32 +165,28 @@ async fn workspace(
     app: tauri::AppHandle,
     lib: State<'_, Library>,
     action: &str,
+    language: Option<String>,
 ) -> Result<Option<Workspace>> {
+    if let Some(language) = language {
+        set_language(&app, &language).map_err(msg)?;
+    }
+    let example = if is_chinese() { &ZH } else { &EN };
     let dir = app.path().app_data_dir().map_err(msg)?;
     let vault = match action {
-        "refresh" => return describe(&*lib.current()?).map(Some),
+        "refresh" => return describe(&*lib.current()?, &dir).map(Some),
         "choose" => match rfd::AsyncFileDialog::new()
-            .set_title("打开文件夹作为知识库")
+            .set_title(t("Open Folder as Vault", "打开文件夹作为知识库"))
             .pick_folder()
             .await
         {
             Some(file) => Vault::open(file.path().into())?,
             None => return Ok(None),
         },
-        "sample" => sample(&dir)?,
-        "start" => {
-            let last = fs::read(dir.join("last.json"))
-                .ok()
-                .and_then(|b| serde_json::from_slice::<PathBuf>(&b).ok())
-                .filter(|p| p.is_dir());
-            match last {
-                Some(p) => Vault::open(p)?,
-                None => sample(&dir)?,
-            }
-        }
-        _ => return Err("未知操作".into()),
+        "sample" => sample(&dir, example)?,
+        "start" => restore(&dir, example)?,
+        _ => return Err(t("Unknown action.", "未知操作").into()),
     };
-    lib.switch(&app, vault).map(Some)
+    lib.switch(&dir, vault).map(Some)
 }
 
 #[tauri::command]
@@ -204,14 +278,14 @@ async fn index_links(lib: State<'_, Library>) -> Result<BTreeMap<String, Vec<Str
 async fn import_file(lib: State<'_, Library>, folder: String) -> Result<Option<String>> {
     let vault = lib.current()?;
     let Some(file) = rfd::AsyncFileDialog::new()
-        .set_title("将文件复制到知识库")
+        .set_title(t("Copy File to Vault", "将文件复制到知识库"))
         .pick_file()
         .await
     else {
         return Ok(None);
     };
     if file.path().metadata().map_err(msg)?.len() > 128 * 1024 * 1024 {
-        return Err("文件不能超过 128 MiB".into());
+        return Err(t("File exceeds the 128 MiB limit.", "文件不能超过 128 MiB").into());
     }
     let path = if folder.is_empty() {
         file.file_name()
@@ -225,12 +299,12 @@ async fn import_file(lib: State<'_, Library>, folder: String) -> Result<Option<S
 #[tauri::command]
 async fn export_pdf(request: tauri::ipc::Request<'_>) -> Result<bool> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("缺少 PDF 数据".into());
+        return Err(t("Missing PDF data.", "缺少 PDF 数据").into());
     };
     if !bytes.starts_with(b"%PDF-") {
-        return Err("不是有效的 PDF".into());
+        return Err(t("Invalid PDF.", "不是有效的 PDF").into());
     }
-    let safe_name = "批注副本.pdf";
+    let safe_name = t("Edited copy.pdf", "批注副本.pdf");
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_file_name(safe_name)
         .add_filter("PDF", &["pdf"])
@@ -244,12 +318,22 @@ async fn export_pdf(request: tauri::ipc::Request<'_>) -> Result<bool> {
 }
 
 fn write_pdf_copy(dest: &Path, bytes: &[u8]) -> Result<()> {
-    let mut tmp =
-        tempfile::NamedTempFile::new_in(dest.parent().ok_or("无法确定导出位置")?).map_err(msg)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dest.parent().ok_or(t(
+        "Could not determine the export location.",
+        "无法确定导出位置",
+    ))?)
+    .map_err(msg)?;
     tmp.write_all(bytes).map_err(msg)?;
     tmp.as_file().sync_all().map_err(msg)?;
-    tmp.persist_noclobber(dest)
-        .map_err(|e| format!("无法导出，请使用新的文件名。{e}"))?;
+    tmp.persist_noclobber(dest).map_err(|e| {
+        format!(
+            "{} {e}",
+            t(
+                "Could not export. Choose a new filename.",
+                "无法导出，请使用新的文件名。"
+            )
+        )
+    })?;
     Ok(())
 }
 
@@ -262,7 +346,11 @@ fn open_url(url: String) -> Result<()> {
     if url.starts_with("https://") || url.starts_with("http://") {
         open::that(url).map_err(msg)
     } else {
-        Err("仅支持 http 和 https 链接".into())
+        Err(t(
+            "Only HTTP and HTTPS links are supported.",
+            "仅支持 http 和 https 链接",
+        )
+        .into())
     }
 }
 
@@ -287,7 +375,7 @@ fn main() {
             open_url
         ])
         .run(tauri::generate_context!())
-        .expect("无法启动墨屿");
+        .unwrap_or_else(|error| panic!("{} {error}", t("Could not start Moyu.", "无法启动墨屿")));
 }
 
 #[cfg(test)]
@@ -296,10 +384,10 @@ mod tests {
     #[test]
     fn exported_pdf_cannot_replace_existing_file() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("原件.pdf");
-        write_pdf_copy(&path, GUIDE).unwrap();
+        let path = tmp.path().join("original.pdf");
+        write_pdf_copy(&path, EN.guide).unwrap();
         assert!(write_pdf_copy(&path, b"%PDF-other").is_err());
-        assert_eq!(fs::read(path).unwrap(), GUIDE);
+        assert_eq!(fs::read(path).unwrap(), EN.guide);
         assert_eq!(tmp.path().read_dir().unwrap().count(), 1);
     }
 
@@ -311,20 +399,47 @@ mod tests {
     }
 
     #[test]
-    fn bundled_workspace_roundtrip() {
+    fn sample_languages_keep_independent_edits() {
         let dir = tempfile::tempdir().unwrap();
-        let vault = sample(dir.path()).unwrap();
-        let note = "旅行手记/川西徒步计划.md";
-        let doc = vault.read_text(note).unwrap();
+        let lib = Library::default();
         let re = regex::Regex::new(r"\[\[([^\[\]\n]+)\]\]").unwrap();
-        assert!(wiki_links(&doc.text, &re).contains(&"徒步装备清单".to_string()));
-        assert!(vault
-            .read_bytes("附件/路线手册.pdf")
-            .unwrap()
-            .starts_with(b"%PDF-"));
-        vault.save_text(note, "测试笔记", &doc.revision).unwrap();
-        let reopened = sample(dir.path()).unwrap();
-        assert_eq!(reopened.read_text(note).unwrap().text, "测试笔记");
-        assert_eq!(reopened.search("测试笔记").unwrap()[0].path, note);
+        let examples = [
+            (&ZH, "旅行手记/川西徒步计划.md", "徒步装备清单", "测试笔记"),
+            (
+                &EN,
+                "Travel Journal/Western Sichuan Trek.md",
+                "Packing List",
+                "Test note",
+            ),
+        ];
+        for (example, note, link, edit) in examples {
+            let vault = restore(dir.path(), example).unwrap();
+            let doc = vault.read_text(note).unwrap();
+            assert!(wiki_links(&doc.text, &re).iter().any(|name| name == link));
+            let pdf = format!("{}/{}", example.attachments, example.pdf);
+            assert!(vault.read_bytes(&pdf).unwrap().starts_with(b"%PDF-"));
+            vault.save_text(note, edit, &doc.revision).unwrap();
+            assert!(lib.switch(dir.path(), vault).unwrap().sample);
+        }
+        for (example, note, _, edit) in examples {
+            let reopened = restore(dir.path(), example).unwrap();
+            assert_eq!(reopened.read_text(note).unwrap().text, edit);
+            assert_eq!(reopened.search(edit).unwrap()[0].path, note);
+        }
+    }
+
+    #[test]
+    fn language_change_keeps_real_vault_even_with_a_sample_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let user = dir.path().join(EN.name);
+        fs::create_dir(&user).unwrap();
+        let vault = Vault::open(user.clone()).unwrap();
+        let lib = Library::default();
+        assert!(!lib.switch(&data, vault).unwrap().sample);
+        let restored = restore(&data, &ZH).unwrap();
+        assert_eq!(restored.root(), user.canonicalize().unwrap());
+        assert!(restored.list().unwrap().is_empty());
+        assert!(!data.join(ZH.name).exists());
     }
 }

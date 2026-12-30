@@ -1,3 +1,4 @@
+import { language, t } from './i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { EditorState, Range, StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView, keymap, lineNumbers, placeholder, WidgetType } from '@codemirror/view'
@@ -37,7 +38,10 @@ class Picture extends WidgetType {
   }
   toDOM(view: EditorView) {
     const img = document.createElement('img')
-    img.className = this.path.endsWith('雪山日落.png') ? 'note-cover' : 'note-picture'
+    img.className =
+      this.path.endsWith('Alpine Sunset.png') || this.path.endsWith('雪山日落.png')
+        ? 'note-cover'
+        : 'note-picture'
     img.alt = this.alt
     img.onload = () => view.requestMeasure()
     this.dispose = loadImage(img, this.path)
@@ -65,7 +69,9 @@ class Check extends WidgetType {
     const input = document.createElement('input')
     input.type = 'checkbox'
     input.checked = this.checked
-    input.ariaLabel = '标记任务完成'
+    input.ariaLabel = this.checked
+      ? t('Mark task incomplete', '标记任务未完成')
+      : t('Mark task complete', '标记任务完成')
     input.onchange = () =>
       view.dispatch({
         changes: { from: this.pos, to: this.pos + 1, insert: input.checked ? 'x' : ' ' },
@@ -184,7 +190,7 @@ function liveMarkdown(path: string) {
   ]
 }
 
-function wrap(view: EditorView, start: string, end = start, fallback = '文字') {
+function wrap(view: EditorView, start: string, end = start, fallback = t('Text', '文字')) {
   const { from, to } = view.state.selection.main
   const value = view.state.sliceDoc(from, to) || fallback
   view.dispatch({
@@ -215,14 +221,14 @@ function prefix(view: EditorView, start: string) {
 export function FormatTools({ view }: { view: EditorView | undefined }) {
   const [options, setOptions] = useState(false)
   const actions = [
-    { name: '撤销', icon: Undo2, run: undo },
-    { name: '重做', icon: Redo2, run: redo },
-    { name: '加粗', icon: Bold, run: (v: EditorView) => wrap(v, '**') },
-    { name: '斜体', icon: Italic, run: (v: EditorView) => wrap(v, '*') },
-    { name: '删除线', icon: Strikethrough, run: (v: EditorView) => wrap(v, '~~') },
-    { name: '行内代码', icon: CodeXml, run: (v: EditorView) => wrap(v, '`') },
+    { name: t('Undo', '撤销'), icon: Undo2, run: undo },
+    { name: t('Redo', '重做'), icon: Redo2, run: redo },
+    { name: t('Bold', '加粗'), icon: Bold, run: (v: EditorView) => wrap(v, '**') },
+    { name: t('Italic', '斜体'), icon: Italic, run: (v: EditorView) => wrap(v, '*') },
+    { name: t('Strikethrough', '删除线'), icon: Strikethrough, run: (v: EditorView) => wrap(v, '~~') },
+    { name: t('Inline code', '行内代码'), icon: CodeXml, run: (v: EditorView) => wrap(v, '`') },
     {
-      name: '双向链接',
+      name: t('Wiki link', '双向链接'),
       icon: Link2,
       run: (v: EditorView) => {
         if (!v.state.selection.main.empty) return wrap(v, '[[', ']]')
@@ -230,14 +236,23 @@ export function FormatTools({ view }: { view: EditorView | undefined }) {
         return startCompletion(v)
       },
     },
-    { name: '无序列表', icon: List, run: (v: EditorView) => prefix(v, '- ') },
-    { name: '有序列表', icon: ListOrdered, run: (v: EditorView) => prefix(v, '1. ') },
-    { name: '任务列表', icon: ListChecks, run: (v: EditorView) => prefix(v, '- [ ] ') },
-    { name: '引用', icon: Quote, run: (v: EditorView) => prefix(v, '> ') },
+    { name: t('Bulleted list', '无序列表'), icon: List, run: (v: EditorView) => prefix(v, '- ') },
+    { name: t('Numbered list', '有序列表'), icon: ListOrdered, run: (v: EditorView) => prefix(v, '1. ') },
+    { name: t('Task list', '任务列表'), icon: ListChecks, run: (v: EditorView) => prefix(v, '- [ ] ') },
+    { name: t('Blockquote', '引用'), icon: Quote, run: (v: EditorView) => prefix(v, '> ') },
     {
-      name: '表格',
+      name: t('Table', '表格'),
       icon: Table2,
-      run: (v: EditorView) => wrap(v, '\n| ', ' | 标题 |\n| --- | --- |\n| 内容 | 内容 |\n', '标题'),
+      run: (v: EditorView) =>
+        wrap(
+          v,
+          '\n| ',
+          t(
+            ' | Header |\n| --- | --- |\n| Cell | Cell |\n',
+            ' | 标题 |\n| --- | --- |\n| 内容 | 内容 |\n',
+          ),
+          t('Header', '标题'),
+        ),
     },
   ]
   return (
@@ -247,14 +262,24 @@ export function FormatTools({ view }: { view: EditorView | undefined }) {
           {i === 2 && (
             <>
               <i className="separator" />
-              <button className="head-type" title="标题与正文" onClick={() => setOptions(!options)}>
-                正文 <ChevronDown size={13} />
+              <button
+                className="head-type"
+                title={t('Text style', '标题与正文')}
+                onClick={() => setOptions(!options)}
+              >
+                {t('Body', '正文')} <ChevronDown size={13} />
               </button>
               {options && (
                 <>
                   <div className="dismiss" onClick={() => setOptions(false)} />
                   <div className="popup type-menu">
-                    {['正文', '一级标题', '二级标题', '三级标题', '四级标题'].map((label, level) => (
+                    {[
+                      t('Body', '正文'),
+                      t('Heading 1', '一级标题'),
+                      t('Heading 2', '二级标题'),
+                      t('Heading 3', '三级标题'),
+                      t('Heading 4', '四级标题'),
+                    ].map((label, level) => (
                       <button
                         key={level}
                         onClick={() => {
@@ -325,10 +350,36 @@ export function Editor(props: Props) {
       }
     }
     const extensions = [
+      language === 'zh-CN'
+        ? EditorState.phrases.of({
+            Find: '查找',
+            Replace: '替换',
+            next: '下一处',
+            previous: '上一处',
+            all: '全部',
+            'match case': '区分大小写',
+            regexp: '正则表达式',
+            'by word': '全字匹配',
+            replace: '替换',
+            'replace all': '全部替换',
+            close: '关闭',
+            'current match': '当前匹配',
+            'on line': '所在行',
+            'replaced match on line $': '已替换第 $ 行的匹配项',
+            'replaced $ matches': '已替换 $ 处',
+            'Go to line': '跳转到行',
+            go: '跳转',
+            Completions: '补全建议',
+            'Control character': '控制字符',
+          })
+        : [],
       history(),
       EditorView.lineWrapping,
-      placeholder('开始写作…'),
-      EditorView.contentAttributes.of({ 'aria-label': '文档编辑区', spellcheck: 'false' }),
+      placeholder(t('Start writing…', '开始写作…')),
+      EditorView.contentAttributes.of({
+        'aria-label': t('Document editor', '文档编辑区'),
+        spellcheck: 'false',
+      }),
       ...(mode === 'plain'
         ? []
         : [

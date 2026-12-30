@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { BookOpen, Code2, Ellipsis, FilePenLine, PencilLine, RefreshCw, Save, Star } from 'lucide-react'
 import type { EditorView } from '@codemirror/view'
@@ -68,12 +69,12 @@ export default function DocumentPane({
     }
     setMenu(false)
   }, [active, view])
-  const busy = <div className="empty">正在打开…</div>
+  const busy = <div className="empty">{t('Opening…', '正在打开…')}</div>
   if (doc.error)
     return (
       <div className="empty">
         {doc.error}
-        <button onClick={() => action('reload')}>重试</button>
+        <button onClick={() => action('reload')}>{t('Retry', '重试')}</button>
       </div>
     )
   if (bytes && kind === 'pdf')
@@ -87,7 +88,7 @@ export default function DocumentPane({
           bytes={bytes}
           onExport={async (data) => {
             const ok = await call<boolean>('export_pdf', data)
-            if (ok) message('已导出 PDF 副本')
+            if (ok) message(t('PDF copy exported', '已导出 PDF 副本'))
             return ok
           }}
           onDirtyChange={(dirty) => {
@@ -105,12 +106,12 @@ export default function DocumentPane({
         {md && !read ? (
           <FormatTools view={view} />
         ) : (
-          <span className="mode-label">{md ? '阅读模式' : filename(path)}</span>
+          <span className="mode-label">{md ? t('Reading view', '阅读模式') : filename(path)}</span>
         )}
         <div className="edit-actions push">
           <button
             className={'icon ' + (favorite ? 'favorite' : '')}
-            title={favorite ? '取消收藏' : '收藏'}
+            title={favorite ? t('Remove from favorites', '取消收藏') : t('Add to favorites', '收藏')}
             onClick={() => action('star')}
           >
             <Star size={17} />
@@ -118,13 +119,13 @@ export default function DocumentPane({
           {md && (
             <button
               className={'icon ' + (read ? 'reading' : '')}
-              title={read ? '返回编辑' : '阅读模式'}
+              title={read ? t('Back to editing', '返回编辑') : t('Reading view', '阅读模式')}
               onClick={() => setRead(!read)}
             >
               {read ? <PencilLine size={17} /> : <BookOpen size={17} />}
             </button>
           )}
-          <button className="icon" title="更多操作" onClick={() => setMenu(!menu)}>
+          <button className="icon" title={t('More actions', '更多操作')} onClick={() => setMenu(!menu)}>
             <Ellipsis size={19} />
           </button>
           {menu && (
@@ -139,24 +140,24 @@ export default function DocumentPane({
                     }}
                   >
                     <Code2 size={16} />
-                    {source ? '实时预览' : '源码模式'}
+                    {source ? t('Live preview', '实时预览') : t('Source mode', '源码模式')}
                   </button>
                 )}
                 <button onClick={() => action('save')}>
                   <Save size={16} />
-                  保存
+                  {t('Save', '保存')}
                 </button>
                 <button onClick={() => action('copy')}>
                   <FilePenLine size={16} />
-                  另存为副本
+                  {t('Save a copy', '另存为副本')}
                 </button>
                 <button onClick={() => action('rename')}>
                   <PencilLine size={16} />
-                  重命名
+                  {t('Rename', '重命名')}
                 </button>
                 <button onClick={() => action('reload')}>
                   <RefreshCw size={16} />
-                  重新载入
+                  {t('Reload', '重新载入')}
                 </button>
               </div>
             </>
@@ -166,8 +167,8 @@ export default function DocumentPane({
       {buffer.error && (
         <div className="warning">
           {buffer.error}
-          <button onClick={() => action('copy')}>另存副本</button>
-          <button onClick={() => action('reload')}>重新载入</button>
+          <button onClick={() => action('copy')}>{t('Save a copy', '另存副本')}</button>
+          <button onClick={() => action('reload')}>{t('Reload', '重新载入')}</button>
         </div>
       )}
       <div className="editor-wrapper" style={{ display: read ? 'none' : 'flex' }}>

@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { useLayoutEffect, useRef } from 'react'
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
@@ -75,7 +76,7 @@ md.core.ruler.push('reading', (state) => {
     const box = new state.Token('task_checkbox', 'input', 0)
     box.attrSet('type', 'checkbox')
     box.attrSet('disabled', '')
-    box.attrSet('aria-label', checked ? '已完成' : '未完成')
+    box.attrSet('aria-label', checked ? t('Completed', '已完成') : t('Incomplete', '未完成'))
     if (checked) box.attrSet('checked', '')
     tokens[i - 2].attrSet('class', checked ? 'reader-task reader-done' : 'reader-task')
     first.content = first.content.slice(task[0].length)
@@ -102,7 +103,8 @@ export default function Reader({ text, path, onLink, jump }: Props) {
       }) ?? document.createDocumentFragment()
     const cleanups = Array.from(content.querySelectorAll<HTMLImageElement>('img[data-image]'), (img) => {
       const source = img.dataset.image!
-      if (source.endsWith('雪山日落.png')) img.className = 'reader-cover'
+      if (source.endsWith('Alpine Sunset.png') || source.endsWith('雪山日落.png'))
+        img.className = 'reader-cover'
       return loadImage(img, relativePath(path, source))
     })
     article.current!.replaceChildren(content)
